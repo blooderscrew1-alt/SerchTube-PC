@@ -7,6 +7,7 @@
     "dev": "tsx server.ts",
     "iniciar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-serchtube.ps1",
     "actualizar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-serchtube.ps1",
+    "limpiar": "node scripts/limpiar-temporales.mjs",
     "portable": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-portable.ps1",
     "publicar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publicar-release.ps1",
     "prueba-ducking": "tsx scripts/prueba-ducking.ts",

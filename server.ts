@@ -6,7 +6,7 @@ import { fileURLToPath } from "url";
 import os from "os";
 import fs from "fs";
 import { createHash, randomUUID } from "crypto";
-import { exec } from "child_process";
+import { exec, spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
 import { commandDispatcher, isResumeCommand, ENABLE_SMART_CORRECTION } from "./commandDispatcher.ts";
 import {
@@ -68,11 +68,41 @@ let scheduledShutdownInfo: {
   delaySeconds?: number;
   triggerTimestamp?: number;
   platform: string;
+  cleanup?: boolean;
 } = {
   active: false,
   action: 'shutdown_pc',
   platform: process.platform
 };
+
+// Limpieza de temporales antes de apagar (se puede desactivar con
+// SERCHTUBE_LIMPIAR_AL_APAGAR=0 o desde la configuracion de Auto-Apagado).
+const LIMPIAR_AL_APAGAR = (process.env.SERCHTUBE_LIMPIAR_AL_APAGAR || "1").trim() !== "0";
+const LIMPIAR_DIAS = Math.min(365, Math.max(1, Number(process.env.SERCHTUBE_LIMPIAR_DIAS) || 7));
+const LIMPIAR_MAX_SEGUNDOS = Math.min(600, Math.max(15, Number(process.env.SERCHTUBE_LIMPIAR_MAX_SEGUNDOS) || 120));
+// En apagados programados, se intenta limpiar un poco antes de la hora exacta.
+const LIMPIAR_ANTELACION_SEGUNDOS = 120;
+
+let activeCleanupTimer: NodeJS.Timeout | null = null;
+let activeCleanupProcess: ReturnType<typeof spawn> | null = null;
+let activeCleanupPromise: Promise<CleanupResult> | null = null;
+// Cada orden de apagado/cancelacion incrementa el token. Asi una limpieza que
+// termina tarde no puede apagar la PC despues de que el usuario cancelo.
+let shutdownFlowToken = 0;
+
+function detenerLimpiezaEnCurso() {
+  if (activeCleanupProcess) {
+    const child = activeCleanupProcess;
+    activeCleanupProcess = null;
+    try { child.kill(); } catch {}
+    if (process.platform === "win32" && child.pid) {
+      // En Windows child.kill() no siempre mata a los nietos (timeout/taskkill).
+      try {
+        exec(`taskkill /PID ${child.pid} /T /F`, () => {});
+      } catch {}
+    }
+  }
+}
 
 // Health check endpoint with CORS and app identity
 app.get("/api/health", (req, res) => {
@@ -102,22 +132,32 @@ app.get("/api/serchtube/discovery", (req, res) => {
 
 // System Shutdown & Sleep execution endpoint
 app.post("/api/system/shutdown", (req, res) => {
-  const { action = 'shutdown_pc', delaySeconds = 0, scheduledTime } = req.body;
+  const { action = 'shutdown_pc', delaySeconds = 0, scheduledTime, cleanup } = req.body;
   const platform = process.platform;
+  const delay = Math.max(0, Number(delaySeconds) || 0);
+  // La limpieza solo tiene sentido antes de un apagado completo. En suspender o
+  // bloquear no se toca nada (la PC sigue encendida y puede haber archivos en uso).
+  const limpiarAntes = cleanup !== false && action === 'shutdown_pc' && LIMPIAR_AL_APAGAR;
+  const token = ++shutdownFlowToken;
 
-  console.log(`[System /api/system/shutdown] Received request: action=${action}, delay=${delaySeconds}s, scheduledTime=${scheduledTime || 'now'}`);
+  console.log(`[System /api/system/shutdown] Received request: action=${action}, delay=${delay}s, scheduledTime=${scheduledTime || 'now'}, cleanup=${limpiarAntes}`);
 
   if (activeScheduledShutdownTimer) {
     clearTimeout(activeScheduledShutdownTimer);
     activeScheduledShutdownTimer = null;
   }
+  if (activeCleanupTimer) {
+    clearTimeout(activeCleanupTimer);
+    activeCleanupTimer = null;
+  }
+  detenerLimpiezaEnCurso();
 
-  const executeOSCommand = () => {
+  const executeOSCommand = (delayOverrideSeconds = 0) => {
     let cmd = '';
 
     if (action === 'shutdown_pc') {
       if (platform === 'win32') {
-        cmd = `shutdown /s /t ${Math.max(0, delaySeconds)} /c "Apagado programado por SerchTube Music"`;
+        cmd = `shutdown /s /t ${Math.max(0, delayOverrideSeconds)} /c "Apagado programado por SerchTube Music"`;
       } else if (platform === 'linux') {
         cmd = `shutdown -h now || systemctl poweroff || poweroff`;
       } else if (platform === 'darwin') {
@@ -153,42 +193,89 @@ app.post("/api/system/shutdown", (req, res) => {
     }
   };
 
-  if (delaySeconds > 0) {
+  if (delay > 0) {
     scheduledShutdownInfo = {
       active: true,
       action,
       scheduledTime,
-      delaySeconds,
-      triggerTimestamp: Date.now() + delaySeconds * 1000,
-      platform
+      delaySeconds: delay,
+      triggerTimestamp: Date.now() + delay * 1000,
+      platform,
+      cleanup: limpiarAntes
     };
 
-    activeScheduledShutdownTimer = setTimeout(() => {
-      executeOSCommand();
+    // En apagados programados se limpia un poco antes de la hora exacta, para
+    // que la limpieza no retrase el apagado. El apagado en si se ejecuta con
+    // retardo 0 (antes se volvia a sumar delaySeconds y se apagaba tarde).
+    if (limpiarAntes) {
+      const antelacion = Math.min(LIMPIAR_ANTELACION_SEGUNDOS, Math.max(5, delay - 5));
+      const retrasoLimpieza = Math.max(0, delay - antelacion);
+      activeCleanupTimer = setTimeout(() => {
+        if (token !== shutdownFlowToken) return;
+        void runPreShutdownCleanup("apagado programado");
+      }, retrasoLimpieza * 1000);
+    }
+
+    activeScheduledShutdownTimer = setTimeout(async () => {
+      if (token !== shutdownFlowToken) return;
+      // Si la limpieza empezo y aun no termino, dejarla acabar (con su propio
+      // limite de tiempo) antes de apagar; nunca apagar a mitad de un borrado.
+      if (limpiarAntes && activeCleanupPromise) {
+        console.log("[Limpieza] Esperando a que termine antes de apagar...");
+        try { await activeCleanupPromise; } catch {}
+        if (token !== shutdownFlowToken) return;
+      }
+      executeOSCommand(0);
       scheduledShutdownInfo.active = false;
-    }, delaySeconds * 1000);
+    }, delay * 1000);
 
     return res.json({
       success: true,
       scheduled: true,
-      delaySeconds,
+      delaySeconds: delay,
       platform,
-      message: `Apagado programado en ${delaySeconds} segundos`
-    });
-  } else {
-    scheduledShutdownInfo = {
-      active: false,
-      action,
-      platform
-    };
-    executeOSCommand();
-    return res.json({
-      success: true,
-      executed: true,
-      platform,
-      message: `Comando de ${action} enviado al sistema operativo`
+      cleanup: limpiarAntes,
+      message: `Apagado programado en ${delay} segundos`
     });
   }
+
+  scheduledShutdownInfo = {
+    active: limpiarAntes,
+    action,
+    platform,
+    cleanup: limpiarAntes,
+    triggerTimestamp: Date.now()
+  };
+
+  if (limpiarAntes) {
+    // Respondemos ya para que la interfaz no parezca colgada: la limpieza y el
+    // apagado siguen en segundo plano. Si el usuario cancela, el token cambia y
+    // la PC ya no se apaga al terminar la limpieza.
+    res.json({
+      success: true,
+      executed: false,
+      cleanup: true,
+      platform,
+      message: `Limpiando temporales y apagando ${action === 'shutdown_pc' ? 'la PC' : 'el sistema'}...`
+    });
+
+    void runPreShutdownCleanup("apagado inmediato").finally(() => {
+      if (token !== shutdownFlowToken) return;
+      executeOSCommand(0);
+      scheduledShutdownInfo.active = false;
+    });
+    return;
+  }
+
+  executeOSCommand(0);
+  scheduledShutdownInfo.active = false;
+  return res.json({
+    success: true,
+    executed: true,
+    cleanup: false,
+    platform,
+    message: `Comando de ${action} enviado al sistema operativo`
+  });
 });
 
 // System Shutdown Cancel endpoint
@@ -196,10 +283,17 @@ app.post("/api/system/cancel-shutdown", (req, res) => {
   const platform = process.platform;
   console.log(`[System /api/system/cancel-shutdown] Cancelling shutdown on ${platform}`);
 
+  // Invalida cualquier limpieza/apagado pendiente y detiene la limpieza en curso.
+  shutdownFlowToken++;
   if (activeScheduledShutdownTimer) {
     clearTimeout(activeScheduledShutdownTimer);
     activeScheduledShutdownTimer = null;
   }
+  if (activeCleanupTimer) {
+    clearTimeout(activeCleanupTimer);
+    activeCleanupTimer = null;
+  }
+  detenerLimpiezaEnCurso();
   scheduledShutdownInfo.active = false;
 
   let cancelCmd = '';
@@ -282,6 +376,131 @@ function runStartupPowerShell(args: string[], timeoutMs: number): Promise<{ code
   });
 }
 
+function getCleanupScriptPath(): string | null {
+  const candidates = [
+    path.join(appRootDir, "scripts", "limpiar-temporales.mjs"),
+    path.join(process.cwd(), "scripts", "limpiar-temporales.mjs"),
+    path.join(process.cwd(), "..", "scripts", "limpiar-temporales.mjs"),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+type CleanupResult = {
+  ok: boolean;
+  skipped?: boolean;
+  message: string;
+  output?: string;
+  error?: string;
+  summary?: any;
+};
+
+/**
+ * Ejecuta la limpieza segura de temporales antes de apagar la PC.
+ * Nunca lanza: si algo falla, el apagado debe continuar igualmente.
+ */
+function runPreShutdownCleanup(motivo: string): Promise<CleanupResult> {
+  // Si ya hay una limpieza en curso, no lanzar otra en paralelo.
+  if (activeCleanupPromise) return activeCleanupPromise;
+
+  if (!LIMPIAR_AL_APAGAR && motivo !== "manual") {
+    return Promise.resolve({ ok: true, skipped: true, message: "Limpieza desactivada" });
+  }
+
+  const script = getCleanupScriptPath();
+  if (!script) {
+    console.warn("[Limpieza] No se encontro scripts/limpiar-temporales.mjs; se omite la limpieza.");
+    return Promise.resolve({ ok: false, skipped: true, message: "No se encontro el script de limpieza" });
+  }
+
+  const args = [
+    script,
+    "--days", String(LIMPIAR_DIAS),
+    "--max-seconds", String(LIMPIAR_MAX_SEGUNDOS),
+    "--json",
+  ];
+
+  console.log(`[Limpieza] Iniciando (${motivo}): archivos de mas de ${LIMPIAR_DIAS} dias, maximo ${LIMPIAR_MAX_SEGUNDOS}s...`);
+
+  const promesa = new Promise<CleanupResult>((resolvePromise) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(process.execPath, args, {
+        cwd: appRootDir,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err: any) {
+      console.warn(`[Limpieza] No se pudo iniciar: ${err?.message || err}`);
+      resolvePromise({ ok: false, message: "No se pudo iniciar la limpieza", error: String(err?.message || err) });
+      return;
+    }
+
+    activeCleanupProcess = child;
+    let stdout = "";
+    let stderr = "";
+    let terminado = false;
+
+    child.stdout?.on("data", (chunk) => { stdout += String(chunk); });
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+
+    const timeout = setTimeout(() => {
+      console.warn("[Limpieza] Tiempo agotado; se detiene para no retrasar el apagado.");
+      try { child.kill(); } catch {}
+      if (process.platform === "win32" && child.pid) {
+        try { exec(`taskkill /PID ${child.pid} /T /F`, () => {}); } catch {}
+      }
+    }, (LIMPIAR_MAX_SEGUNDOS + 20) * 1000);
+
+    const finalizar = (code: number | null) => {
+      if (terminado) return;
+      terminado = true;
+      clearTimeout(timeout);
+      if (activeCleanupProcess === child) activeCleanupProcess = null;
+
+      let resumen: any = null;
+      try {
+        const ultimaLinea = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
+        if (ultimaLinea) resumen = JSON.parse(ultimaLinea);
+      } catch {}
+
+      const ok = code === 0;
+      const detalle = resumen
+        ? `${resumen.archivosBorrados} archivos, ${resumen.mbLiberados} MB en ${resumen.segundos}s` +
+          (resumen.detenidoPorTiempo ? " (tiempo agotado)" : "")
+        : (stdout.trim() || stderr.trim() || "sin salida");
+      console.log(`[Limpieza] ${ok ? "Completada" : `Termino con codigo ${code}`}: ${detalle}`);
+      if (stderr.trim()) {
+        console.warn(`[Limpieza] stderr: ${stderr.trim().slice(-800)}`);
+      }
+
+      resolvePromise({
+        ok,
+        message: ok ? "Limpieza completada" : `Limpieza termino con codigo ${code}`,
+        output: stdout.trim().slice(-2000),
+        error: stderr.trim().slice(-2000) || undefined,
+        summary: resumen || undefined,
+      });
+    };
+
+    child.on("error", (err: any) => {
+      stderr += String(err?.message || err);
+      finalizar(-1);
+    });
+    child.on("exit", (code) => finalizar(code));
+  });
+
+  const envuelta = promesa.finally(() => {
+    if (activeCleanupPromise === envuelta) activeCleanupPromise = null;
+  });
+  activeCleanupPromise = envuelta;
+  return envuelta;
+}
+
 app.get("/api/system/auto-start-status", (_req, res) => {
   // La seccion de Ajustes SIEMPRE se muestra; aqui solo informamos el estado real.
   if (process.platform !== "win32") {
@@ -333,6 +552,12 @@ app.get("/api/system/shutdown-status", (req, res) => {
     serverTime: new Date().toISOString(),
     localTime: new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
   });
+});
+
+// Limpieza manual de temporales (util para probar o liberar espacio sin apagar).
+app.post("/api/system/cleanup", async (_req, res) => {
+  const result = await runPreShutdownCleanup("manual");
+  res.json(result);
 });
 
 // Network IP detection endpoint: returns host interfaces and detected client IP

@@ -58,6 +58,9 @@ param(
   # No ejecutar npm install aunque hayan cambiado las dependencias
   [switch]$SinDependencias,
 
+  # No recompilar el build de produccion (fuerza el modo desarrollo, mas lento)
+  [switch]$SinCompilar,
+
   # Instalar lo que falte (Node.js / Git) con winget si es posible
   [switch]$InstalarRequisitos
 )
@@ -537,10 +540,11 @@ if ($shaRemoto -and $versionLocal -and ($shaRemoto -eq $versionLocal)) {
     if ($cambiado -or -not $versionLocal) {
       Set-Content -LiteralPath $archivoVersion -Value $(if ($shaRemoto) { $shaRemoto } else { $despues })
     }
-    # Si hubo cambios y habia un dist/ antiguo compilado, lo limpiamos para que el servidor
-    # ejecute siempre el codigo fresco recien actualizado sin artefactos viejos
-    if ($cambiado -and (Test-Path -LiteralPath (Join-Path $Raiz 'dist'))) {
-      Remove-Item -Recurse -Force (Join-Path $Raiz 'dist') -ErrorAction SilentlyContinue
+    # Si hubo cambios, hay que recompilar el build de produccion. Antes se borraba
+    # dist/ y el arranque caia en 'npm run dev' (Vite en modo desarrollo): eso hacia
+    # que SerchTube arrancara mas lento y consumiera mas memoria en CUALQUIER PC.
+    if ($cambiado) {
+      $compilarPrimeraVez = $true
     }
   } finally {
     Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
@@ -585,18 +589,33 @@ if ($necesitaNpm) {
   } finally { Pop-Location }
 }
 
-# ------------------------------------------- 1b) Compilar si es la primera vez
-if ($compilarPrimeraVez -and -not $SinDependencias) {
+# ------------------------------------------- 1b) Compilar build de produccion
+# Se compila la primera vez y SIEMPRE que el codigo cambie. Asi el arranque usa
+# dist/server.cjs (rapido) en vez de 'npm run dev' (Vite en modo desarrollo).
+if (($compilarPrimeraVez -or $cambiado) -and -not $SinCompilar) {
   if (Test-Comando 'npm') {
-    Write-Paso "Compilando el proyecto por primera vez (npm run build)..."
+    Write-Paso "Compilando el build de produccion (npm run build)..."
     Push-Location $Raiz
     try {
       & npm run build
-      if ($LASTEXITCODE -ne 0) { Write-Aviso "'npm run build' fallo; se probara 'npm run dev'." }
-      else { Write-Paso "Compilacion lista (dist/server.cjs)." }
+      if ($LASTEXITCODE -ne 0) {
+        Write-Aviso "'npm run build' fallo; se usara 'npm run dev' (modo desarrollo)."
+        # Evitar servir un dist viejo con codigo desactualizado.
+        if (Test-Path -LiteralPath (Join-Path $Raiz 'dist')) {
+          Remove-Item -Recurse -Force (Join-Path $Raiz 'dist') -ErrorAction SilentlyContinue
+        }
+      } else {
+        Write-Paso "Compilacion lista (dist/server.cjs)."
+      }
     } finally { Pop-Location }
   } else {
     Write-Aviso "Sin Node.js no se puede compilar; se intentara 'npm run dev' igualmente."
+  }
+} elseif ($cambiado -and $SinCompilar) {
+  Write-Aviso "Pediste -SinCompilar: se usara 'npm run dev' (modo desarrollo, mas lento)."
+  # Sin build actualizado, quitar dist para no servir una version anterior.
+  if (Test-Path -LiteralPath (Join-Path $Raiz 'dist')) {
+    Remove-Item -Recurse -Force (Join-Path $Raiz 'dist') -ErrorAction SilentlyContinue
   }
 }
 

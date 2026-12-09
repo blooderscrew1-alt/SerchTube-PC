@@ -1066,14 +1066,17 @@ export default function App() {
       return;
     }
 
+    const limpiarAntes = autoShutdownConfig.mode === 'shutdown_pc' && autoShutdownConfig.cleanupBeforeShutdown !== false;
     setSatelliteCommandNotification({
       nodeName: 'Sistema',
-      text: 'Iniciando apagado del sistema...',
+      text: limpiarAntes
+        ? 'Limpiando temporales y apagando el sistema...'
+        : 'Iniciando apagado del sistema...',
       timestamp: Date.now()
     });
 
-    await executeSystemShutdown(autoShutdownConfig.mode, 0);
-  }, [autoShutdownConfig.mode]);
+    await executeSystemShutdown(autoShutdownConfig.mode, 0, autoShutdownConfig.cleanupBeforeShutdown !== false);
+  }, [autoShutdownConfig.mode, autoShutdownConfig.cleanupBeforeShutdown]);
 
   const handleTriggerTestWarning = useCallback(() => {
     playWarningChime();

@@ -8,6 +8,7 @@ export const DEFAULT_AUTO_SHUTDOWN_CONFIG: AutoShutdownConfig = {
   playChimeOnWarning: true,
   speakWarning: true,
   fadeVolumeBeforeShutdown: true,
+  cleanupBeforeShutdown: true, // Borra temporales viejos antes de apagar
   daysOfWeek: [0, 1, 2, 3, 4, 5, 6] // Todos los días
 };
 
@@ -149,11 +150,16 @@ export function playWarningChime(): void {
 /**
  * Invoca el backend de Node.js para ejecutar el comando nativo de apagado de la PC.
  */
-export async function executeSystemShutdown(mode: AutoShutdownMode, delaySeconds: number = 0): Promise<{
+export async function executeSystemShutdown(
+  mode: AutoShutdownMode,
+  delaySeconds: number = 0,
+  cleanup: boolean = true
+): Promise<{
   success: boolean;
   message: string;
   os?: string;
   simulated?: boolean;
+  cleanup?: boolean;
 }> {
   try {
     const res = await fetch('/api/system/shutdown', {
@@ -161,7 +167,8 @@ export async function executeSystemShutdown(mode: AutoShutdownMode, delaySeconds
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: mode,
-        delaySeconds
+        delaySeconds,
+        cleanup
       })
     });
 

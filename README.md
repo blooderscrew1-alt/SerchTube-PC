@@ -37,6 +37,42 @@ Lo que **no** viaja entre PCs (es lo esperable): `node_modules/`, tus claves
 (`.env`), los registros (`logs/`) y el perfil del navegador (extensiones, ajustes y
 claves guardadas en `localStorage` son de cada equipo).
 
+## Limpieza automática antes de apagar (cualquier PC)
+
+Cuando el **Auto-Apagado** de SerchTube va a apagar la PC, antes limpia archivos
+regenerables que se acumulan con los días. Así el siguiente encendido es más rápido y
+la app no arrastra basura de sesiones anteriores.
+
+Qué borra (solo si no se tocaron en los últimos **7 días**):
+
+- Temporales del sistema (`%TEMP%` en Windows, `os.tmpdir()` en Linux/Mac).
+- Restos propios de SerchTube en la carpeta temporal (actualizaciones, capturas,
+  perfiles temporales, etc.).
+- Caché de los perfiles dedicados `SerchTubeEdge*` (no toca cookies ni contraseñas).
+- Logs de SerchTube con más de 30 días.
+
+Lo que **nunca** toca: documentos, descargas, cookies, historial, contraseñas ni el
+perfil personal del navegador. Si un archivo está en uso, lo salta. Si la limpieza
+tarda demasiado, se detiene sola para no retrasar el apagado.
+
+Se puede activar/desactivar en **Auto-Apagado → Limpiar Temporales Antes de Apagar**
+(activado por defecto). También se puede ejecutar a mano:
+
+- Doble clic en **`Limpiar temporales de SerchTube.bat`**
+- o `npm run limpiar`
+- simulación sin borrar: `npm run limpiar -- --dry-run`
+
+Variables opcionales (en `.env` o en el entorno):
+
+```ini
+SERCHTUBE_LIMPIAR_AL_APAGAR=1     # 0 para desactivar la limpieza automática
+SERCHTUBE_LIMPIAR_DIAS=7          # antigüedad mínima de los archivos
+SERCHTUBE_LIMPIAR_MAX_SEGUNDOS=120 # presupuesto máximo antes de apagar
+```
+
+Además, el actualizador ahora **recompila `dist/`** cuando cambia el código, para que
+SerchTube arranque siempre en modo producción (rápido) y no caiga en `npm run dev`.
+
 ## PC host sin GitHub: un solo ejecutable (.exe)
 
 Para una PC que **no tiene Git, ni npm, ni cuentas** hay un ejecutable único que hace

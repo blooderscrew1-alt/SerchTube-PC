@@ -954,6 +954,7 @@ export interface AutoShutdownConfig {
   playChimeOnWarning: boolean;           // Tono de aviso sonoro
   speakWarning: boolean;                 // Avisar por voz ("El sistema se apagará en 2 minutos")
   fadeVolumeBeforeShutdown: boolean;     // Atenuar volumen progresivamente antes de apagar
+  cleanupBeforeShutdown: boolean;        // Limpiar temporales viejos antes de apagar (7 días)
   daysOfWeek: number[];                  // Días activos [0..6] (0: Dom, 1: Lun, ..., 6: Sáb)
 }
 

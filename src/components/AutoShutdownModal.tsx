@@ -18,7 +18,8 @@ import {
   Sparkles,
   Calendar,
   AlertTriangle,
-  Volume2
+  Volume2,
+  Trash2
 } from 'lucide-react';
 
 interface AutoShutdownModalProps {
@@ -385,6 +386,33 @@ export const AutoShutdownModal: React.FC<AutoShutdownModalProps> = ({
                 <span
                   className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
                     config.speakWarning !== false ? 'translate-x-4' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Cleanup before shutdown toggle */}
+            <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/10">
+              <div className="flex items-center gap-2">
+                <Trash2 size={16} className="text-emerald-400" />
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold text-white">Limpiar Temporales Antes de Apagar</span>
+                  <span className="text-[10px] text-gray-400">
+                    Borra archivos viejos de la carpeta temporal y la caché de SerchTube; el próximo inicio es más rápido
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateConfig({ cleanupBeforeShutdown: config.cleanupBeforeShutdown === false })}
+                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
+                  config.cleanupBeforeShutdown !== false ? 'bg-emerald-600' : 'bg-white/20'
+                }`}
+                title="Solo borra archivos sin cambios en los últimos 7 días. Nunca toca documentos, descargas ni contraseñas."
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    config.cleanupBeforeShutdown !== false ? 'translate-x-4' : 'translate-x-1'
                   }`}
                 />
               </button>
