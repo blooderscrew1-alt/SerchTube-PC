@@ -62,6 +62,20 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/') || id.includes('@firebase')) return 'firebase';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'react';
+            if (id.includes('/lucide-react/')) return 'icons';
+            if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'motion';
+            return 'vendor';
+          },
+        },
+      },
+    },
     server: {
       // Hosts extra permitidas para previsualización por túnel (p. ej. trycloudflare.com).
       // Se pasa por la variable de entorno ALLOWED_HOSTS (separada por comas).

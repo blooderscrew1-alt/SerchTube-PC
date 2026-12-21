@@ -573,9 +573,11 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     if (!ctx) return;
 
-    let animationId: number;
+    let animationId = 0;
     let step = 0;
     let lastDrawTime = 0;
+    let running = false;
+    let onScreen = true;
     const targetInterval = 1000 / 30; // 30 FPS smooth rendering
 
     const resize = () => {
@@ -595,6 +597,7 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     window.addEventListener('resize', resize, { passive: true });
 
     const render = (currentTime: number) => {
+      if (!running) return;
       animationId = requestAnimationFrame(render);
 
       if (currentTime - lastDrawTime < targetInterval) {
@@ -642,10 +645,29 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
       });
     };
 
-    animationId = requestAnimationFrame(render);
+    const syncLoop = () => {
+      const shouldRun = onScreen && document.visibilityState !== 'hidden';
+      if (shouldRun === running) return;
+      running = shouldRun;
+      if (running) animationId = requestAnimationFrame(render);
+      else cancelAnimationFrame(animationId);
+    };
+
+    const observer = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(entries => {
+          onScreen = entries[entries.length - 1]?.isIntersecting !== false;
+          syncLoop();
+        }, { rootMargin: '120px' })
+      : null;
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
 
     return () => {
+      running = false;
       cancelAnimationFrame(animationId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
       window.removeEventListener('resize', resize);
     };
   }, [colors.primary, colors.secondary, colors.accent, colors.glow]);
@@ -933,4 +955,3 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     </div>
   );
 });
-

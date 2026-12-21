@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { Track, PlayerState, SystemStatus, NodeRole, DisplayVisualConfig, VideoQuality, AutoVolumeReducerConfig, AutoShutdownConfig, WaveStyle, WAVE_STYLES_INFO, OrbStyle, ORB_STYLES_INFO, BottomBarElementId, BottomBarItemConfig, BottomBarLayoutConfig } from '../types';
 import { ReactiveOrb } from './ReactiveOrb';
@@ -64,12 +64,13 @@ import {
 } from 'lucide-react';
 import { QuickRemoteQrCode } from './QuickRemoteQrCode';
 import { AutoZoomModeButton } from './AutoZoomModeButton';
-import { YouTubeAuthModal } from './YouTubeAuthModal';
 import { HostScannerModal } from './HostScannerModal';
 import { PWAInstallBanner } from './PWAInstallBanner';
 import { NodeSyncService } from '../services/nodeSync';
 import { youtubeAuthService, GoogleAccountProfile } from '../services/youtubeAuthService';
 import { cleanQueueTrack, getTrackDisplayArtist, getTrackDisplayTitle } from '../utils/queueTracks';
+
+const YouTubeAuthModal = lazy(() => import('./YouTubeAuthModal').then(module => ({ default: module.YouTubeAuthModal })));
 
 interface OledDrivingDashboardProps {
   playerState: PlayerState;
@@ -238,6 +239,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
   const [modoVideoLimpio, setModoVideoLimpio] = useState<boolean>(false);
   const [showPlaylistQueueModal, setShowPlaylistQueueModal] = useState<boolean>(false);
   const [showYouTubeAuthModal, setShowYouTubeAuthModal] = useState<boolean>(false);
+  const [hasMountedYouTubeAuthModal, setHasMountedYouTubeAuthModal] = useState<boolean>(false);
   const [isHostScannerOpen, setIsHostScannerOpen] = useState<boolean>(false);
   const [googleProfile, setGoogleProfile] = useState<GoogleAccountProfile>(() => youtubeAuthService.getProfile());
 
@@ -247,6 +249,10 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
   const [showSearchResults, setShowSearchResults] = useState<boolean>(false);
   const [selectedSearchTrackIds, setSelectedSearchTrackIds] = useState<string[]>([]);
   const [searchQueryLabel, setSearchQueryLabel] = useState<string>('');
+
+  useEffect(() => {
+    if (showYouTubeAuthModal) setHasMountedYouTubeAuthModal(true);
+  }, [showYouTubeAuthModal]);
 
   // Modo selección múltiple en la lista de reproducción (mando satélite)
   const [isQueueSelectionMode, setIsQueueSelectionMode] = useState<boolean>(false);
@@ -3378,22 +3384,26 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
       )}
 
       {/* YouTube / Google Account Sign In Modal */}
-      <YouTubeAuthModal
-        isOpen={showYouTubeAuthModal}
-        onClose={() => {
-          setShowYouTubeAuthModal(false);
-          setGoogleProfile(youtubeAuthService.getProfile());
-        }}
-        onReloadPlayer={() => {
-          window.dispatchEvent(new CustomEvent('serchtube:reload-player'));
-          if (nodeRole === 'satellite') {
-            try {
-              NodeSyncService.getInstance().sendCommandToMaster({ action: 'reload_player' });
-            } catch (e) {}
-          }
-        }}
-        isSatellite={nodeRole === 'satellite'}
-      />
+      {hasMountedYouTubeAuthModal && (
+        <Suspense fallback={null}>
+          <YouTubeAuthModal
+            isOpen={showYouTubeAuthModal}
+            onClose={() => {
+              setShowYouTubeAuthModal(false);
+              setGoogleProfile(youtubeAuthService.getProfile());
+            }}
+            onReloadPlayer={() => {
+              window.dispatchEvent(new CustomEvent('serchtube:reload-player'));
+              if (nodeRole === 'satellite') {
+                try {
+                  NodeSyncService.getInstance().sendCommandToMaster({ action: 'reload_player' });
+                } catch (e) {}
+              }
+            }}
+            isSatellite={nodeRole === 'satellite'}
+          />
+        </Suspense>
+      )}
 
       {/* Host Subnet Scanner Modal */}
       <HostScannerModal

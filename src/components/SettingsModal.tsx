@@ -26,7 +26,7 @@ import {
 } from '../services/autoShutdownService';
 import { SpeechConfig, SpeechService } from '../services/speechService';
 import { AudioEngine } from '../services/audioEngine';
-import BluetoothMonitorModal from './BluetoothMonitorModal';
+import BluetoothMonitorPanel from './BluetoothMonitorPanel';
 import { NEURAL_VOICES, NEURAL_VOICE_GROUPS, DEFAULT_NEURAL_VOICE, isNeuralTtsSupported, getNeuralProvider, subscribeNeuralProvider } from '../services/neuralTts';
 import { VIDEO_QUALITY_OPTIONS, PLAYBACK_SPEED_OPTIONS, getQualityOption } from '../utils/quality';
 import { extractYouTubeId, getYouTubeWatchUrl, getYouTubeThumbnail } from '../utils/youtube';
@@ -74,7 +74,8 @@ import {
   QrCode,
   Copy,
   FileCode,
-  Rocket
+  Rocket,
+  Headphones
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -298,6 +299,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
       voice_personality: true,
       audio_ducking: true,
       satellite_mic_only: true,
+      bluetooth_monitor: true,
       equalizer: true,
       auto_volume: true,
       screensaver: true,
@@ -581,13 +583,6 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   const [autoStartLoading, setAutoStartLoading] = useState<boolean>(false);
   const [autoStartMessage, setAutoStartMessage] = useState<string>('');
 
-  // Bluetooth Monitor State
-  const [bluetoothEnabled, setBluetoothEnabled] = useState<boolean>(false);
-  const [bluetoothPriority, setBluetoothPriority] = useState<Array<{ id: string; name: string; connected?: boolean; isDefault?: boolean }>>( [
-    { id: '', name: 'Dispositivo 1', connected: false, isDefault: false },
-    { id: '', name: 'Dispositivo 2', connected: false, isDefault: false },
-    { id: '', name: 'Dispositivo 3', connected: false, isDefault: false }
-  ]);
   useEffect(() => {
     let cancelled = false;
     fetch('/api/system/auto-start-status')
@@ -711,6 +706,8 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
       source.connect(analyser);
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      let lastUiUpdate = 0;
+      let lastShownVolume = -1;
       const loop = () => {
         if (!isTestingMicRef.current) return;
         analyser.getByteFrequencyData(dataArray);
@@ -720,7 +717,13 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
         }
         const avg = sum / dataArray.length;
         const vol = Math.min(100, Math.round((avg / 128) * 100));
-        setMicTestVolume(vol);
+        const now = performance.now();
+        // La barra no necesita 60 renders/s; el análisis sigue muestreando cada frame.
+        if (vol !== lastShownVolume && (now - lastUiUpdate >= 66 || vol === 0)) {
+          lastShownVolume = vol;
+          lastUiUpdate = now;
+          setMicTestVolume(vol);
+        }
         micAnimFrameRef.current = requestAnimationFrame(loop);
       };
       loop();
@@ -735,7 +738,10 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   // se vea aquí en vez de quedar sólo en la consola del navegador.
   useEffect(() => {
     if (!isOpen) return;
-    const refresh = () => setSpeechDiagnostics(SpeechService.getInstance().getRecognitionDiagnostics());
+    const refresh = () => {
+      const next = SpeechService.getInstance().getRecognitionDiagnostics();
+      setSpeechDiagnostics(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
     refresh();
     const timer = setInterval(refresh, 1500);
     return () => clearInterval(timer);
@@ -2711,6 +2717,23 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
               </div>
             </CollapsibleSection>
           }
+
+          {/* Seccion: Monitor Bluetooth y prioridad de salidas de audio */}
+          <CollapsibleSection
+            id="bluetooth_monitor"
+            title="Monitor Bluetooth y Prioridad de Audio"
+            icon={<Headphones size={16} />}
+            summary="Agrega tus auriculares o bocinas Bluetooth en orden de jerarquia (1, 2, 3...). El primero disponible se activa automaticamente al conectarse."
+            badge={
+              <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                AUTO
+              </span>
+            }
+            isExpanded={!!expandedSections['bluetooth_monitor']}
+            onToggle={() => toggleSection('bluetooth_monitor')}
+          >
+            <BluetoothMonitorPanel />
+          </CollapsibleSection>
 
           {/* Section 3.2: Equalizer Master Switch & Hardware Audio Processing */}
           <CollapsibleSection

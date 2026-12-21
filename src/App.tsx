@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   Track,
   PlayerState,
@@ -24,20 +24,23 @@ import { NodeSyncService } from './services/nodeSync';
 import { HostScannerService } from './services/hostScanner';
 import { ChromeMediaService } from './services/chromeMediaService';
 import { OledDrivingDashboard } from './components/OledDrivingDashboard';
-import { MobileRemoteUI } from './components/MobileRemoteUI';
-import { ScreensaverOverlay } from './components/ScreensaverOverlay';
-import { EqualizerModal } from './components/EqualizerModal';
-import { NodeSyncModal } from './components/NodeSyncModal';
-import { SettingsModal } from './components/SettingsModal';
-import { AutoShutdownModal } from './components/AutoShutdownModal';
 import { ShutdownCountdownWarning } from './components/ShutdownCountdownWarning';
 import { KeyboardInputOverlay } from './components/KeyboardInputOverlay';
 import { GoogleHomeModal } from './components/GoogleHomeModal';
-import { AnimatedQrCountdownModal } from './components/AnimatedQrCountdownModal';
 import { googleHomeService } from './services/googleHomeService';
 import { isPureResumePhrase, extractYouTubeId, isValidYouTubeId, isValidTrackTitleClient, sanitizeTrackClient } from './utils/youtube';
 import { applyTrackMetadata, cleanQueueTrack, needsTitleRepair, getTrackDisplayTitle, getTrackDisplayArtist } from './utils/queueTracks';
 import { getEnthusiasticFeedback } from './utils/speechPhrases';
+
+// Los paneles pesados se cargan la primera vez que se abren. Tras esa primera
+// apertura permanecen montados, igual que antes, para conservar su estado.
+const MobileRemoteUI = lazy(() => import('./components/MobileRemoteUI').then(module => ({ default: module.MobileRemoteUI })));
+const ScreensaverOverlay = lazy(() => import('./components/ScreensaverOverlay').then(module => ({ default: module.ScreensaverOverlay })));
+const EqualizerModal = lazy(() => import('./components/EqualizerModal').then(module => ({ default: module.EqualizerModal })));
+const NodeSyncModal = lazy(() => import('./components/NodeSyncModal').then(module => ({ default: module.NodeSyncModal })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then(module => ({ default: module.SettingsModal })));
+const AutoShutdownModal = lazy(() => import('./components/AutoShutdownModal').then(module => ({ default: module.AutoShutdownModal })));
+const AnimatedQrCountdownModal = lazy(() => import('./components/AnimatedQrCountdownModal').then(module => ({ default: module.AnimatedQrCountdownModal })));
 
 /**
  * Debounce function to limit execution frequency
@@ -47,6 +50,7 @@ import { getEnthusiasticFeedback } from './utils/speechPhrases';
  */
 function useDebounce<T extends (...args: any[]) => void>(callback: T, delay: number) {
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingArgsRef = useRef<Parameters<T> | null>(null);
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
@@ -54,15 +58,25 @@ function useDebounce<T extends (...args: any[]) => void>(callback: T, delay: num
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      // No perder el ultimo cambio si el componente se desmonta antes del debounce.
+      if (pendingArgsRef.current) {
+        const pendingArgs = pendingArgsRef.current;
+        pendingArgsRef.current = null;
+        callbackRef.current(...pendingArgs);
       }
     };
   }, []);
 
   return useCallback((...args: Parameters<T>) => {
+    pendingArgsRef.current = args;
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
     timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      pendingArgsRef.current = null;
       callbackRef.current(...args);
     }, delay);
   }, [delay]);
@@ -116,19 +130,32 @@ function useGamepadControls({
 
     const prevButtonStates = new Map<number, boolean>();
     const lastVolumeRepeatTime = { up: 0, down: 0 };
-    let animationFrameId: number | null = null;
-    let lastPollTime = 0;
-    const POLL_INTERVAL = 30; // ~33 Hz throttle
+    let pollTimer: number | null = null;
+    const POLL_INTERVAL = 33; // ~30 Hz: suficiente para los botones, mitad de trabajo que 60 Hz
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
 
     const handleGamepadConnected = (e: GamepadEvent) => {
       const name = e.gamepad.id ? e.gamepad.id.replace(/\s*\(Vendor:.*$/, '') : 'Control';
       console.log(`[Gamepad] 🎮 Conectado: ${name} (Índice: ${e.gamepad.index})`);
       callbacksRef.current.onNotify?.(`🎮 Control conectado: ${name}`);
+      prevButtonStates.clear();
+      lastVolumeRepeatTime.up = 0;
+      lastVolumeRepeatTime.down = 0;
+      startPolling();
     };
 
     const handleGamepadDisconnected = (e: GamepadEvent) => {
       console.log(`[Gamepad] 🎮 Desconectado (Índice: ${e.gamepad.index})`);
       callbacksRef.current.onNotify?.('🎮 Control desconectado');
+      prevButtonStates.clear();
+      const hasOtherGamepad = Array.from(navigator.getGamepads?.() || []).some(gp => gp && gp.connected);
+      if (!hasOtherGamepad) stopPolling();
     };
 
     window.addEventListener('gamepadconnected', handleGamepadConnected);
@@ -136,23 +163,11 @@ function useGamepadControls({
 
     const pollGamepads = () => {
       const now = performance.now();
-
-      // Throttle polling to ~30 Hz (33ms interval) para reducir CPU
-      if (now - lastPollTime < POLL_INTERVAL) {
-        animationFrameId = requestAnimationFrame(pollGamepads);
-        return;
-      }
-      lastPollTime = now;
-
       const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
 
-      // Si no hay gamepads conectados, detener el RAF para ahorrar CPU
       const hasConnectedGamepad = gamepads.some(gp => gp && gp.connected);
       if (!hasConnectedGamepad) {
-        if (animationFrameId !== null) {
-          cancelAnimationFrame(animationFrameId);
-          animationFrameId = null;
-        }
+        stopPolling();
         return;
       }
 
@@ -179,10 +194,11 @@ function useGamepadControls({
 
         // 1. Subir volumen App (D-Pad Arriba: botón 12, o RB/R1: botón 5)
         const isVolUpPressed = isPressed(12) || isPressed(5);
+        const wasVolUpPressed = (prevButtonStates.get(btnKey(12)) || prevButtonStates.get(btnKey(5))) || false;
         // Usar ref para acceder al valor actual
         const onVolumeStepRef = callbacksRef.current.onVolumeStep;
         if (isVolUpPressed) {
-          if (!prevButtonStates.has(btnKey(12)) || !prevButtonStates.has(btnKey(5)) || now - lastVolumeRepeatTime.up > 180) {
+          if (!wasVolUpPressed || now - lastVolumeRepeatTime.up > 180) {
             onVolumeStepRef(1, 'control');
             lastVolumeRepeatTime.up = now;
           }
@@ -192,8 +208,9 @@ function useGamepadControls({
 
         // 2. Bajar volumen App (D-Pad Abajo: botón 13, o LB/L1: botón 4)
         const isVolDownPressed = isPressed(13) || isPressed(4);
+        const wasVolDownPressed = (prevButtonStates.get(btnKey(13)) || prevButtonStates.get(btnKey(4))) || false;
         if (isVolDownPressed) {
-          if (!prevButtonStates.has(btnKey(13)) || !prevButtonStates.has(btnKey(4)) || now - lastVolumeRepeatTime.down > 180) {
+          if (!wasVolDownPressed || now - lastVolumeRepeatTime.down > 180) {
             onVolumeStepRef(-1, 'control');
             lastVolumeRepeatTime.down = now;
           }
@@ -219,18 +236,23 @@ function useGamepadControls({
         const onPreviousTrackRef = callbacksRef.current.onPreviousTrack;
         checkTriggerOnce(14, () => onPreviousTrackRef());
       }
-
-      animationFrameId = requestAnimationFrame(pollGamepads);
     };
 
-    animationFrameId = requestAnimationFrame(pollGamepads);
+    const startPolling = () => {
+      if (pollTimer !== null) return;
+      pollGamepads();
+      if (pollTimer === null && Array.from(navigator.getGamepads?.() || []).some(gp => gp && gp.connected)) {
+        pollTimer = window.setInterval(pollGamepads, POLL_INTERVAL);
+      }
+    };
+
+    // Si el mando ya estaba conectado antes de montar la app, arrancar el sondeo.
+    startPolling();
 
     return () => {
       window.removeEventListener('gamepadconnected', handleGamepadConnected);
       window.removeEventListener('gamepaddisconnected', handleGamepadDisconnected);
-      if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-      }
+      stopPolling();
     };
   }, []); // Dependency array vacío: usamos refs en lugar de dependencias reactivas
 }
@@ -293,7 +315,7 @@ export default function App() {
         localStorage.removeItem('serchtube_playlist_index');
       }
     } catch (e) {}
-  }, 500); // Guardar cada 500ms como máximo
+  }, 500); // Agrupa cambios rápidos y guarda el ultimo estado pendiente
 
   // Guarda la cola y el índice ante cambios durante la sesión activa
   useEffect(() => {
@@ -309,6 +331,11 @@ export default function App() {
       }
     } catch (e) {}
   }, 1000); // Guardar cada 1s como máximo
+
+  // Guarda la canción activa durante la sesión (con flush al desmontar).
+  useEffect(() => {
+    debounceLastTrackSave();
+  }, [playerState.currentTrack?.id]);
 
   const playlistQueueRef = useRef<Track[]>(playlistQueue);
   playlistQueueRef.current = playlistQueue;
@@ -593,6 +620,28 @@ export default function App() {
   const [isGoogleHomeOpen, setIsGoogleHomeOpen] = useState<boolean>(false);
   const [isQrCountdownModalOpen, setIsQrCountdownModalOpen] = useState<boolean>(false);
   const [qrCountdownDuration, setQrCountdownDuration] = useState<number>(10);
+  const [mountedLazyPanels, setMountedLazyPanels] = useState({
+    equalizer: false,
+    nodeSync: false,
+    settings: false,
+    autoShutdown: false,
+    qr: false
+  });
+
+  useEffect(() => {
+    setMountedLazyPanels(prev => {
+      const next = {
+        equalizer: prev.equalizer || isEqualizerOpen,
+        nodeSync: prev.nodeSync || isNodeSyncOpen,
+        settings: prev.settings || isSettingsOpen,
+        autoShutdown: prev.autoShutdown || isAutoShutdownModalOpen,
+        qr: prev.qr || isQrCountdownModalOpen
+      };
+      return Object.keys(next).some(key => next[key as keyof typeof next] !== prev[key as keyof typeof prev])
+        ? next
+        : prev;
+    });
+  }, [isEqualizerOpen, isNodeSyncOpen, isSettingsOpen, isAutoShutdownModalOpen, isQrCountdownModalOpen]);
 
   // 4. Remote Node Synchronization State
   const [nodeRole, setNodeRole] = useState<NodeRole>(() => {
@@ -1489,17 +1538,21 @@ export default function App() {
     }
 
     let idleTimer: any = null;
+    let cursorIsIdle = true;
     const IDLE_DELAY = 2500; // 2.5 seconds of inactivity to disappear cursor
 
     const setCursorIdle = () => {
+      cursorIsIdle = true;
       document.body.classList.add('cursor-idle-hidden');
       window.dispatchEvent(new CustomEvent('serchtube:cursor-idle', { detail: { idle: true } }));
     };
 
     const setCursorActive = () => {
-      document.body.classList.remove('cursor-idle-hidden');
-      window.dispatchEvent(new CustomEvent('serchtube:cursor-idle', { detail: { idle: false } }));
-      
+      if (cursorIsIdle) {
+        cursorIsIdle = false;
+        document.body.classList.remove('cursor-idle-hidden');
+        window.dispatchEvent(new CustomEvent('serchtube:cursor-idle', { detail: { idle: false } }));
+      }
       if (idleTimer) {
         clearTimeout(idleTimer);
       }
@@ -4759,7 +4812,8 @@ export default function App() {
   // vinilo animado y tema claro/oscuro. El host sigue con OledDrivingDashboard.
   if (nodeRole === 'satellite') {
     return (
-      <MobileRemoteUI
+      <Suspense fallback={<div className="min-h-screen bg-black" />}>
+        <MobileRemoteUI
         playerState={playerState}
         playlistQueue={playlistQueue}
         playlistIndex={playlistIndex}
@@ -4846,7 +4900,8 @@ export default function App() {
           setAssistantResponse(`▶️ Reproduciendo: "${getTrackDisplayTitle(selected)}"`);
           AudioEngine.getInstance().playBeep('up');
         }}
-      />
+        />
+      </Suspense>
     );
   }
 
@@ -5069,94 +5124,112 @@ export default function App() {
 
       {/* 2. Screensaver & Sleep Mode Overlay (Only on Car / Master Host Screen) */}
       {isScreensaverActive && nodeRole !== 'satellite' && (
-        <ScreensaverOverlay
-          config={screensaverConfig}
-          lastKnownTrack={lastKnownTrackRef.current}
-          lastKnownTime={lastKnownTimeRef.current}
-          onResumeMusic={handleResumeMusic}
-          onDismiss={() => setIsScreensaverActive(false)}
-          onUpdateConfig={handleUpdateScreensaverConfig}
-        />
+        <Suspense fallback={null}>
+          <ScreensaverOverlay
+            config={screensaverConfig}
+            lastKnownTrack={lastKnownTrackRef.current}
+            lastKnownTime={lastKnownTimeRef.current}
+            onResumeMusic={handleResumeMusic}
+            onDismiss={() => setIsScreensaverActive(false)}
+            onUpdateConfig={handleUpdateScreensaverConfig}
+          />
+        </Suspense>
       )}
 
       {/* 3. Hardware Equalizer & DSP Modal */}
-      <EqualizerModal
-        isOpen={isEqualizerOpen}
-        settings={eqSettings}
-        autoVolumeConfig={autoVolumeConfig}
-        onClose={() => setIsEqualizerOpen(false)}
-        onUpdate={handleUpdateEqSettings}
-        onUpdateAutoVolume={handleUpdateAutoVolume}
-        onTestAutoVolume={() => window.dispatchEvent(new CustomEvent('serchtube:test-auto-volume'))}
-      />
+      {mountedLazyPanels.equalizer && (
+        <Suspense fallback={null}>
+          <EqualizerModal
+            isOpen={isEqualizerOpen}
+            settings={eqSettings}
+            autoVolumeConfig={autoVolumeConfig}
+            onClose={() => setIsEqualizerOpen(false)}
+            onUpdate={handleUpdateEqSettings}
+            onUpdateAutoVolume={handleUpdateAutoVolume}
+            onTestAutoVolume={() => window.dispatchEvent(new CustomEvent('serchtube:test-auto-volume'))}
+          />
+        </Suspense>
+      )}
 
       {/* 4. Multi-Device Node Sync Modal */}
-      <NodeSyncModal
-        isOpen={isNodeSyncOpen}
-        config={NodeSyncService.getInstance().getConfig()}
-        isConnected={isWsConnected}
-        connectedNodesCount={connectedNodesCount}
-        onClose={() => setIsNodeSyncOpen(false)}
-        onUpdateRole={(newRole, newName, newRoom) => {
-          NodeSyncService.getInstance().setRole(newRole, newName, newRoom);
-          setNodeRole(newRole);
-        }}
-      />
+      {mountedLazyPanels.nodeSync && (
+        <Suspense fallback={null}>
+          <NodeSyncModal
+            isOpen={isNodeSyncOpen}
+            config={NodeSyncService.getInstance().getConfig()}
+            isConnected={isWsConnected}
+            connectedNodesCount={connectedNodesCount}
+            onClose={() => setIsNodeSyncOpen(false)}
+            onUpdateRole={(newRole, newName, newRoom) => {
+              NodeSyncService.getInstance().setRole(newRole, newName, newRoom);
+              setNodeRole(newRole);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 5. System Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        speechConfig={speechConfig}
-        screensaverConfig={screensaverConfig}
-        visualConfig={visualConfig}
-        videoOpacity={videoOpacity}
-        playerQuality={playerState.playbackQuality || 'auto'}
-        playerSpeed={playerState.playbackSpeed || 1.0}
-        eqSettings={eqSettings}
-        autoVolumeConfig={autoVolumeConfig}
-        autoShutdownConfig={autoShutdownConfig}
-        onClose={() => setIsSettingsOpen(false)}
-        onOpenNodeSync={() => setIsNodeSyncOpen(true)}
-        onOpenEqualizer={() => setIsEqualizerOpen(true)}
-        onUpdateSpeechConfig={(updated) => {
-          const newSpeech = { ...speechConfig, ...updated };
-          setSpeechConfig(newSpeech);
-          SpeechService.getInstance().updateConfig(newSpeech);
-          try {
-            localStorage.setItem('serchtube_speech_config', JSON.stringify(newSpeech));
-          } catch (e) {}
-        }}
-        onUpdateScreensaverConfig={handleUpdateScreensaverConfig}
-        onUpdateVisualConfig={handleUpdateVisualConfig}
-        onUpdateVideoOpacity={handleVideoOpacityChange}
-        onUpdateQuality={(q) => {
-          setPlayerState(prev => ({ ...prev, playbackQuality: q }));
-          try {
-            localStorage.setItem('serchtube_video_quality', q);
-          } catch (e) {}
-        }}
-        onUpdateSpeed={(spd) => {
-          setPlayerState(prev => ({ ...prev, playbackSpeed: spd }));
-          try {
-            localStorage.setItem('serchtube_video_speed', String(spd));
-          } catch (e) {}
-        }}
-        onUpdateEqSettings={handleUpdateEqSettings}
-        onUpdateAutoVolume={handleUpdateAutoVolume}
-        onUpdateAutoShutdown={handleUpdateAutoShutdown}
-        onTriggerTestWarning={handleTriggerTestWarning}
-        onExecuteShutdownNow={handleExecuteShutdownNow}
-      />
+      {mountedLazyPanels.settings && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            speechConfig={speechConfig}
+            screensaverConfig={screensaverConfig}
+            visualConfig={visualConfig}
+            videoOpacity={videoOpacity}
+            playerQuality={playerState.playbackQuality || 'auto'}
+            playerSpeed={playerState.playbackSpeed || 1.0}
+            eqSettings={eqSettings}
+            autoVolumeConfig={autoVolumeConfig}
+            autoShutdownConfig={autoShutdownConfig}
+            onClose={() => setIsSettingsOpen(false)}
+            onOpenNodeSync={() => setIsNodeSyncOpen(true)}
+            onOpenEqualizer={() => setIsEqualizerOpen(true)}
+            onUpdateSpeechConfig={(updated) => {
+              const newSpeech = { ...speechConfig, ...updated };
+              setSpeechConfig(newSpeech);
+              SpeechService.getInstance().updateConfig(newSpeech);
+              try {
+                localStorage.setItem('serchtube_speech_config', JSON.stringify(newSpeech));
+              } catch (e) {}
+            }}
+            onUpdateScreensaverConfig={handleUpdateScreensaverConfig}
+            onUpdateVisualConfig={handleUpdateVisualConfig}
+            onUpdateVideoOpacity={handleVideoOpacityChange}
+            onUpdateQuality={(q) => {
+              setPlayerState(prev => ({ ...prev, playbackQuality: q }));
+              try {
+                localStorage.setItem('serchtube_video_quality', q);
+              } catch (e) {}
+            }}
+            onUpdateSpeed={(spd) => {
+              setPlayerState(prev => ({ ...prev, playbackSpeed: spd }));
+              try {
+                localStorage.setItem('serchtube_video_speed', String(spd));
+              } catch (e) {}
+            }}
+            onUpdateEqSettings={handleUpdateEqSettings}
+            onUpdateAutoVolume={handleUpdateAutoVolume}
+            onUpdateAutoShutdown={handleUpdateAutoShutdown}
+            onTriggerTestWarning={handleTriggerTestWarning}
+            onExecuteShutdownNow={handleExecuteShutdownNow}
+          />
+        </Suspense>
+      )}
 
       {/* 5b. Dedicated Quick Auto Shutdown Modal */}
-      <AutoShutdownModal
-        isOpen={isAutoShutdownModalOpen}
-        config={autoShutdownConfig}
-        onClose={() => setIsAutoShutdownModalOpen(false)}
-        onUpdateConfig={handleUpdateAutoShutdown}
-        onTriggerTestWarning={handleTriggerTestWarning}
-        onExecuteShutdownNow={handleExecuteShutdownNow}
-      />
+      {mountedLazyPanels.autoShutdown && (
+        <Suspense fallback={null}>
+          <AutoShutdownModal
+            isOpen={isAutoShutdownModalOpen}
+            config={autoShutdownConfig}
+            onClose={() => setIsAutoShutdownModalOpen(false)}
+            onUpdateConfig={handleUpdateAutoShutdown}
+            onTriggerTestWarning={handleTriggerTestWarning}
+            onExecuteShutdownNow={handleExecuteShutdownNow}
+          />
+        </Suspense>
+      )}
 
       {/* 5c. Live Floating Countdown Warning Overlay (Pre-Shutdown Alert) */}
       <ShutdownCountdownWarning
@@ -5196,15 +5269,19 @@ export default function App() {
         isSatellite={nodeRole === 'satellite'}
       />
       {/* 8. Animated QR Countdown Modal (10s auto-dismiss animated popup for "música: muestra QR") */}
-      <AnimatedQrCountdownModal
-        isOpen={isQrCountdownModalOpen}
-        durationSeconds={qrCountdownDuration}
-        onClose={() => setIsQrCountdownModalOpen(false)}
-        onOpenNodeSync={() => {
-          setIsQrCountdownModalOpen(false);
-          setIsNodeSyncOpen(true);
-        }}
-      />
+      {mountedLazyPanels.qr && (
+        <Suspense fallback={null}>
+          <AnimatedQrCountdownModal
+            isOpen={isQrCountdownModalOpen}
+            durationSeconds={qrCountdownDuration}
+            onClose={() => setIsQrCountdownModalOpen(false)}
+            onOpenNodeSync={() => {
+              setIsQrCountdownModalOpen(false);
+              setIsNodeSyncOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -17,3 +17,7 @@ logs/
 
 # Firma Android
 *.idsig
+
+# Runtime local del monitor Bluetooth (helper generado y prioridades por PC)
+.serchtube-runtime/
+serchtube-bluetooth.json

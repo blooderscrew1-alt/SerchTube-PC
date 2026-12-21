@@ -14,6 +14,7 @@
     "prueba-voz": "tsx scripts/prueba-busqueda-voz.ts",
     "prueba-idioma-voz": "tsx scripts/prueba-idioma-voz.ts",
     "prueba-cola": "tsx scripts/prueba-titulos-cola.ts",
+    "prueba-bluetooth": "tsx scripts/prueba-bluetooth.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "preview": "vite preview",

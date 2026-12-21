@@ -81,10 +81,13 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
     const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     if (!ctx) return;
 
-    let animId: number;
+    let animId = 0;
     let step = 0;
+    let running = false;
+    let onScreen = true;
 
     const render = () => {
+      if (!running) return;
       step += 0.035;
       const w = canvas.width;
       const h = canvas.height;
@@ -220,8 +223,30 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
       animId = requestAnimationFrame(render);
     };
 
-    render();
-    return () => cancelAnimationFrame(animId);
+    const syncLoop = () => {
+      const shouldRun = onScreen && document.visibilityState !== 'hidden';
+      if (shouldRun === running) return;
+      running = shouldRun;
+      if (running) animId = requestAnimationFrame(render);
+      else cancelAnimationFrame(animId);
+    };
+
+    const observer = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(entries => {
+          onScreen = entries[entries.length - 1]?.isIntersecting !== false;
+          syncLoop();
+        }, { rootMargin: '80px' })
+      : null;
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', syncLoop);
+    syncLoop();
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(animId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', syncLoop);
+    };
   }, []);
 
   return (

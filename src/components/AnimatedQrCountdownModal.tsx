@@ -72,6 +72,8 @@ export const AnimatedQrCountdownModal: React.FC<AnimatedQrCountdownModalProps> =
   });
 
   const [detectedIp, setDetectedIp] = useState<string>('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Auto-detect real LAN IP
   useEffect(() => {
@@ -128,7 +130,7 @@ export const AnimatedQrCountdownModal: React.FC<AnimatedQrCountdownModalProps> =
       setRemainingSeconds(prev => {
         if (prev <= 1) {
           clearInterval(interval);
-          onClose();
+          onCloseRef.current();
           return 0;
         }
         return prev - 1;
@@ -136,7 +138,7 @@ export const AnimatedQrCountdownModal: React.FC<AnimatedQrCountdownModalProps> =
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isOpen, isPaused, onClose]);
+  }, [isOpen, isPaused]);
 
   const handleCopyLink = (e: React.MouseEvent) => {
     e.stopPropagation();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   ScreensaverConfig,
   Track,
@@ -46,11 +46,12 @@ import {
 import { extractYouTubeId } from '../utils/youtube';
 import { ScreensaverClockRenderer } from './ScreensaverClock';
 import { LockScreenMusicBar } from './LockScreenMusicBar';
-import { YouTubeAuthModal } from './YouTubeAuthModal';
 import { ScreensaverBackgroundVideo } from './ScreensaverBackgroundVideo';
 import { QRCodeSVG } from 'qrcode.react';
 import { NodeSyncService } from '../services/nodeSync';
 import { detectRealDeviceIp } from '../utils/networkIp';
+
+const YouTubeAuthModal = lazy(() => import('./YouTubeAuthModal').then(module => ({ default: module.YouTubeAuthModal })));
 
 interface ScreensaverOverlayProps {
   config: ScreensaverConfig;
@@ -173,9 +174,14 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
   const [showConfigPanel, setShowConfigPanel] = useState<boolean>(false);
   const [showControlsBar, setShowControlsBar] = useState<boolean>(false);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [hasMountedAuthModal, setHasMountedAuthModal] = useState<boolean>(false);
   const [isInteractiveMode, setIsInteractiveMode] = useState<boolean>(false);
   const [reloadVideoTrigger, setReloadVideoTrigger] = useState<number>(0);
   const [videoStatus, setVideoStatus] = useState<'playing' | 'buffering' | 'stalled' | 'ready'>('ready');
+
+  useEffect(() => {
+    if (showAuthModal) setHasMountedAuthModal(true);
+  }, [showAuthModal]);
 
   const handleReloadVideo = useCallback(() => {
     setReloadVideoTrigger(k => k + 1);
@@ -1866,12 +1872,16 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
       )}
 
       {/* YouTube / Google Account Sign-In & Bot Check Resolution Modal */}
-      <YouTubeAuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        onEnableInteractiveScreensaver={() => setIsInteractiveMode(true)}
-        onReloadPlayer={() => window.dispatchEvent(new CustomEvent('serchtube:reload-player'))}
-      />
+      {hasMountedAuthModal && (
+        <Suspense fallback={null}>
+          <YouTubeAuthModal
+            isOpen={showAuthModal}
+            onClose={() => setShowAuthModal(false)}
+            onEnableInteractiveScreensaver={() => setIsInteractiveMode(true)}
+            onReloadPlayer={() => window.dispatchEvent(new CustomEvent('serchtube:reload-player'))}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

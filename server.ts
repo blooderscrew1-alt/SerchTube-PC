@@ -45,10 +45,7 @@ import {
 } from "./googleSearchCorrector.ts";
 
 const app = express();
-const PORT = 3000;
-
-// Inicializar el monitor Bluetooth al arrancar el servidor
-bluetoothAudioMonitor.start();
+const PORT = Number(process.env.PORT) || 3000;
 
 // Enable CORS for LAN subnet devices, satellite remotes, and cross-origin health discovery
 app.use((req, res, next) => {
@@ -62,113 +59,171 @@ app.use((req, res, next) => {
   next();
 });
 
-// --- Rendimiento: compresion gzip/brotli (reduce mucho el peso de JS/CSS/JSON) ---
+// --- Rendimiento: compresion asincrona (no bloquea WebSocket, busquedas ni audio) ---
+const COMPRESSION_THRESHOLD = 1024;
+const COMPRESSION_MAX_BUFFER = 6 * 1024 * 1024;
+
+function selectCompressionEncoding(header: unknown): 'br' | 'gzip' | null {
+  const accepted = new Map<string, number>();
+  for (const rawPart of String(header || '').split(',')) {
+    const [rawName, ...rawParams] = rawPart.trim().toLowerCase().split(';');
+    const name = rawName.trim();
+    if (!name) continue;
+    let quality = 1;
+    for (const param of rawParams) {
+      const match = /^\s*q\s*=\s*([0-9.]+)\s*$/.exec(param);
+      if (match) quality = Number(match[1]);
+    }
+    accepted.set(name, Number.isFinite(quality) ? quality : 0);
+  }
+  if ((accepted.get('br') || 0) > 0 || (accepted.get('*') || 0) > 0) return 'br';
+  if ((accepted.get('gzip') || 0) > 0) return 'gzip';
+  return null;
+}
+
 function compressionMiddleware(req: any, res: any, next: any) {
-  const accept = String(req.headers['accept-encoding'] || '');
-  const encoding: 'br' | 'gzip' | null = /\bbr\b/.test(accept) ? 'br' : (/\bgzip\b/.test(accept) ? 'gzip' : null);
+  const encoding = selectCompressionEncoding(req.headers['accept-encoding']);
   if (!encoding || req.method === 'HEAD') return next();
 
-  const origWrite = res.write.bind(res);
-  const origEnd = res.end.bind(res);
+  const originalWrite = res.write.bind(res);
+  const originalEnd = res.end.bind(res);
   let mode: 'undecided' | 'compress' | 'passthrough' = 'undecided';
   let chunks: Buffer[] = [];
+  let bufferedBytes = 0;
   let finished = false;
 
-  const isCompressible = () => {
-    if (res.getHeader('Content-Encoding')) return false;
-    const ct = String(res.getHeader('Content-Type') || '').toLowerCase();
-    if (!ct) return false;
-    if (/(?:event-stream|image\/|audio\/|video\/|octet-stream|application\/(?:zip|pdf|wasm))/.test(ct)) return false;
-    return /(?:json|javascript|ecmascript|css|html|svg|xml|text\/)/.test(ct);
-  };
-
-  const toBuffer = (chunk: any, enc: any): Buffer => {
-    if (chunk === undefined || chunk === null) return Buffer.alloc(0);
-    if (Buffer.isBuffer(chunk)) return chunk;
-    if (typeof chunk === 'string') return Buffer.from(chunk, typeof enc === 'string' ? enc : 'utf8');
-    try { return Buffer.from(chunk); } catch { return Buffer.alloc(0); }
-  };
-
-  (res as any).write = function (chunk: any, enc?: any, cb?: any) {
-    if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    if (mode === 'undecided') {
-      mode = isCompressible() ? 'compress' : 'passthrough';
-    }
-    if (mode === 'passthrough') {
-      return origWrite(chunk, enc, cb);
-    }
-    if (chunk) chunks.push(toBuffer(chunk, enc));
-    if (typeof cb === 'function') cb();
+  const shouldCompress = () => {
+    if (res.headersSent || res.getHeader('Content-Encoding')) return false;
+    if (res.statusCode < 200 || res.statusCode >= 300) return false;
+    if (String(res.getHeader('Cache-Control') || '').toLowerCase().includes('no-transform')) return false;
+    const contentType = String(res.getHeader('Content-Type') || '').toLowerCase();
+    if (!contentType) return false;
+    if (/^(?:text\/event-stream|image\/|audio\/|video\/|font\/)/.test(contentType)) return false;
+    if (/(?:octet-stream|application\/(?:zip|pdf|wasm))/.test(contentType)) return false;
+    if (!/(?:json|javascript|ecmascript|css|html|svg|xml|text\/)/.test(contentType)) return false;
+    const contentLength = Number(res.getHeader('Content-Length') || 0);
+    if (contentLength > 0 && contentLength < COMPRESSION_THRESHOLD) return false;
     return true;
   };
 
-  (res as any).end = function (chunk?: any, enc?: any, cb?: any) {
-    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; enc = undefined; }
-    else if (typeof enc === 'function') { cb = enc; enc = undefined; }
+  const decideMode = () => {
+    if (mode === 'undecided') mode = shouldCompress() ? 'compress' : 'passthrough';
+  };
+
+  const toBuffer = (chunk: any, rawEncoding: any): Buffer => {
+    if (chunk === undefined || chunk === null) return Buffer.alloc(0);
+    if (Buffer.isBuffer(chunk)) return chunk;
+    if (typeof chunk === 'string') return Buffer.from(chunk, typeof rawEncoding === 'string' ? rawEncoding as BufferEncoding : 'utf8');
+    try { return Buffer.from(chunk); } catch { return Buffer.alloc(0); }
+  };
+
+  const flushAsPassthrough = (chunk?: any, rawEncoding?: any, cb?: any) => {
+    mode = 'passthrough';
+    if (bufferedBytes > 0) {
+      const pending = chunks;
+      chunks = [];
+      bufferedBytes = 0;
+      for (const item of pending) originalWrite(item);
+    }
+    if (chunk !== undefined && chunk !== null && chunk.length) return originalWrite(chunk, rawEncoding, cb);
+    if (typeof cb === 'function') return cb();
+    return true;
+  };
+
+  const bufferChunk = (chunk: any, rawEncoding: any, cb?: any) => {
+    if (chunk === undefined || chunk === null || chunk.length === 0) {
+      if (typeof cb === 'function') process.nextTick(cb);
+      return true;
+    }
+    const buffer = toBuffer(chunk, rawEncoding);
+    if (bufferedBytes + buffer.length > COMPRESSION_MAX_BUFFER) {
+      return flushAsPassthrough(buffer, undefined, cb);
+    }
+    chunks.push(buffer);
+    bufferedBytes += buffer.length;
+    if (typeof cb === 'function') process.nextTick(cb);
+    return true;
+  };
+
+  (res as any).write = function (chunk: any, rawEncoding?: any, cb?: any) {
+    if (typeof rawEncoding === 'function') { cb = rawEncoding; rawEncoding = undefined; }
+    decideMode();
+    if (mode === 'passthrough') return originalWrite(chunk, rawEncoding, cb);
+    return bufferChunk(chunk, rawEncoding, cb);
+  };
+
+  (res as any).end = function (chunk?: any, rawEncoding?: any, cb?: any) {
+    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; rawEncoding = undefined; }
+    else if (typeof rawEncoding === 'function') { cb = rawEncoding; rawEncoding = undefined; }
     if (finished) return res;
     finished = true;
-    if (chunk !== undefined && chunk !== null) {
-      if (mode === 'undecided') mode = isCompressible() ? 'compress' : 'passthrough';
-      if (mode === 'compress') chunks.push(toBuffer(chunk, enc));
+    decideMode();
+    if (mode === 'passthrough') return originalEnd(chunk, rawEncoding, cb);
+    if (chunk !== undefined && chunk !== null && chunk.length) {
+      const buffer = toBuffer(chunk, rawEncoding);
+      if (bufferedBytes + buffer.length > COMPRESSION_MAX_BUFFER) {
+        return flushAsPassthrough(buffer, undefined, cb);
+      }
+      chunks.push(buffer);
+      bufferedBytes += buffer.length;
     }
-    if (mode === 'passthrough' || mode === 'undecided') {
-      return origEnd(chunk, enc, cb);
-    }
-    const raw = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
-    let out: Buffer;
-    try {
-      out = encoding === 'br'
-        ? zlib.brotliCompressSync(raw, { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 })
-        : zlib.gzipSync(raw, { level: 6 });
-    } catch {
-      res.setHeader('Content-Length', String(raw.length));
-      return origEnd(raw, cb);
-    }
+
+    const raw = bufferedBytes === 0 ? Buffer.alloc(0) : (chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bufferedBytes));
+    chunks = [];
+    bufferedBytes = 0;
+    if (raw.length < COMPRESSION_THRESHOLD || res.headersSent) return originalEnd(raw, cb);
+
+    const finish = (error: Error | null, compressed?: Buffer) => {
+      if (res.destroyed) {
+        if (typeof cb === 'function') cb();
+        return;
+      }
+      if (error || !compressed) {
+        res.removeHeader('Content-Encoding');
+        res.setHeader('Content-Length', String(raw.length));
+        originalEnd(raw, cb);
+        return;
+      }
+      res.setHeader('Content-Length', String(compressed.length));
+      originalEnd(compressed, cb);
+    };
+
+    const previousVary = String(res.getHeader('Vary') || '');
     res.setHeader('Content-Encoding', encoding);
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.setHeader('Content-Length', String(out.length));
-    return origEnd(out, cb);
+    if (!previousVary.toLowerCase().includes('accept-encoding')) {
+      res.setHeader('Vary', previousVary ? `${previousVary}, Accept-Encoding` : 'Accept-Encoding');
+    }
+    if (encoding === 'br') {
+      zlib.brotliCompress(
+        raw,
+        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+        (error, output) => finish(error, output)
+      );
+    } else {
+      zlib.gzip(raw, { level: 6 }, (error, output) => finish(error, output));
+    }
   };
 
   next();
 }
 
-// --- Rendimiento: cache en memoria de respuestas GET (TTL) ---
-const apiResponseCache = new Map<string, { at: number; status: number; body: any }>();
-const API_CACHE_MAX_ENTRIES = 500;
-
-function responseCache(ttlMs: number) {
-  return (req: any, res: any, next: any) => {
-    if (req.method !== 'GET') return next();
-    const key = req.originalUrl || req.url || '';
-    const now = Date.now();
-    const hit = apiResponseCache.get(key);
-    if (hit && now - hit.at < ttlMs) {
-      res.setHeader('X-Cache', 'HIT');
-      return res.status(hit.status).json(hit.body);
-    }
-    const originalJson = res.json.bind(res);
-    (res as any).json = (body: any) => {
-      try {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          const serialized = JSON.stringify(body);
-          if (serialized !== undefined && serialized.length < 2_000_000) {
-            apiResponseCache.set(key, { at: Date.now(), status: res.statusCode, body });
-            if (apiResponseCache.size > API_CACHE_MAX_ENTRIES) {
-              const oldest = apiResponseCache.keys().next().value;
-              if (oldest !== undefined) apiResponseCache.delete(oldest);
-            }
-          }
-        }
-      } catch {}
-      return originalJson(body);
-    };
-    next();
-  };
-}
-
 app.use(compressionMiddleware);
 app.use(express.json());
+
+// El monitor Bluetooth controla la salida de audio de ESTE PC. Sus rutas solo
+// aceptan conexiones locales para que un mando remoto de la red no pueda cambiar
+// el audio del equipo anfitrion.
+function isLoopbackRequest(req: any): boolean {
+  const address = String(req.socket?.remoteAddress || req.ip || '').toLowerCase();
+  return address === '::1' || address.startsWith('127.') || address.startsWith('::ffff:127.');
+}
+
+app.use('/api/bluetooth', (req, res, next) => {
+  if (!isLoopbackRequest(req)) {
+    return res.status(403).json({ ok: false, error: 'El monitor Bluetooth solo puede controlarse desde esta PC.' });
+  }
+  next();
+});
 
 // System Shutdown State Tracker
 let activeScheduledShutdownTimer: NodeJS.Timeout | null = null;
@@ -2323,6 +2378,7 @@ app.get("/api/google-search", async (req, res) => {
 // YouTube Search API proxy - Con Corrector de Palabras de Google y Búsqueda en Google/YouTube
 // Caché anti-duplicados de búsquedas por voz (misma frase en una ventana corta)
 const cacheBusquedasVoz = new Map<string, { at: number; payload: any }>();
+const busquedasEnVuelo = new Map<string, Promise<any>>();
 const TTL_BUSQUEDA_VOZ_MS = 2500;
 
 // Función para garantizar que ninguna pista con timestamp ("3:18", "5:15", "4:04") o artista genérico llegue a la cola
@@ -2374,21 +2430,42 @@ app.get("/api/youtube/search", async (req, res) => {
 
   // Anti-duplicados: la MISMA frase repetida en menos de 2.5 s devuelve el resultado ya
   // calculado. Evita que un eco del micrófono o un doble reconocimiento busquen dos veces.
-  const claveCache = `${isArtistOnly ? 'a' : 's'}:${query.toLowerCase()}`;
+  const claveCache = `${isArtistOnly ? 'a' : 's'}:${query.toLowerCase().replace(/\s+/g, ' ')}`;
   const enCache = cacheBusquedasVoz.get(claveCache);
   if (enCache && Date.now() - enCache.at < TTL_BUSQUEDA_VOZ_MS) {
     console.log(`[BúsquedaVoz] ♻️ Consulta repetida (${Date.now() - enCache.at} ms), se reutiliza: "${query}"`);
     return res.json(enCache.payload);
   }
+  // Si dos ecos de voz llegan mientras la primera busqueda sigue en curso, ambos
+  // comparten exactamente la misma cadena de red en vez de duplicarla.
+  const enVuelo = busquedasEnVuelo.get(claveCache);
+  if (enVuelo) {
+    try {
+      return res.json(await enVuelo);
+    } catch (err) {
+      console.warn('[Búsqueda] La consulta compartida fallo:', err);
+      return res.status(502).json({ source: 'error', items: [] });
+    }
+  }
+
+  let resolveShared: (payload: any) => void = () => {};
+  const sharedResult = new Promise<any>(resolve => { resolveShared = resolve; });
+  busquedasEnVuelo.set(claveCache, sharedResult);
   const responder = (payload: any) => {
     cacheBusquedasVoz.set(claveCache, { at: Date.now(), payload });
     if (cacheBusquedasVoz.size > 200) {
       const primera = cacheBusquedasVoz.keys().next().value;
       if (primera) cacheBusquedasVoz.delete(primera);
     }
-    return res.json(payload);
+    if (busquedasEnVuelo.get(claveCache) === sharedResult) {
+      busquedasEnVuelo.delete(claveCache);
+    }
+    resolveShared(payload);
+    if (!res.headersSent) res.json(payload);
+    return payload;
   };
 
+  try {
   // ── 0) ORDEN "ÁLBUM COMPLETO" ────────────────────────────────────────────────
   // "reproduce eminem slim shady album completo" -> canción pedida + álbum en orden.
   const albumRequest = extractAlbumCommand(query);
@@ -2455,7 +2532,7 @@ app.get("/api/youtube/search", async (req, res) => {
     if (result && result.items && result.items.length > 0) {
       const cleanItems = sanitizeTrackList(result.items, query);
       if (cleanItems.length > 0) {
-        return res.json({
+        return responder({
           source: result.source,
           firstTrack: cleanItems[0],
           items: cleanItems
@@ -2481,7 +2558,7 @@ app.get("/api/youtube/search", async (req, res) => {
         playlist[songMatchIndex],
         ...playlist.filter((_, idx) => idx !== songMatchIndex)
       ];
-      return res.json({
+      return responder({
         source: 'catalog_reordered',
         firstTrack: reordered[0],
         items: reordered
@@ -2489,7 +2566,7 @@ app.get("/api/youtube/search", async (req, res) => {
     }
 
     if (isArtistOnly && (queryNorm === keyNorm || queryNorm.includes(keyNorm) || keyNorm.includes(queryNorm))) {
-      return res.json({
+      return responder({
         source: 'catalog_playlist',
         firstTrack: playlist[0],
         items: playlist
@@ -2499,11 +2576,20 @@ app.get("/api/youtube/search", async (req, res) => {
 
   // 3. Sin resultados reales: NUNCA inventar IDs "custom_" (no son reproducibles).
   // Es preferible avisar que no se encontró antes que llenar la cola de pistas falsas.
-  return res.json({
+  return responder({
     source: 'sin_coincidencia',
     items: [],
     motivo: `No encontré una pista reproducible para "${query}"`
   });
+  } catch (err) {
+    console.error('[Búsqueda] Error inesperado resolviendo la consulta:', err);
+    return responder({ source: 'error', items: [] });
+  } finally {
+    if (!res.headersSent && busquedasEnVuelo.get(claveCache) === sharedResult) {
+      busquedasEnVuelo.delete(claveCache);
+      resolveShared({ source: 'error', items: [] });
+    }
+  }
 });
 
 // Endpoint de diagnóstico en tiempo real de conectividad con YouTube y Google
@@ -3807,43 +3893,61 @@ async function startServer() {
     }
   });
 
-  // --- Rutas de Monitor Bluetooth ---
-app.get("/api/bluetooth/status", (req, res) => {
-  res.json(bluetoothAudioMonitor.getSnapshot());
-});
+  // --- Rutas de Monitor Bluetooth (solo conexiones locales, ver middleware) ---
+  app.get("/api/bluetooth/status", (req, res) => {
+    bluetoothAudioMonitor.ensureStarted();
+    res.json(bluetoothAudioMonitor.getSnapshot());
+  });
 
-app.get("/api/bluetooth/config", (req, res) => {
-  res.json({ ...bluetoothAudioMonitor.getConfig(), snapshot: bluetoothAudioMonitor.getSnapshot() });
-});
+  app.post("/api/bluetooth/config", (req, res) => {
+    const { enabled, priority } = req.body || {};
+    try {
+      const snapshot = bluetoothAudioMonitor.updateConfig({ enabled, priority });
+      return res.json({ ok: true, snapshot });
+    } catch (err: any) {
+      const status = err instanceof TypeError ? 400 : 500;
+      return res.status(status).json({
+        ok: false,
+        error: err?.message || 'Configuracion invalida',
+        snapshot: bluetoothAudioMonitor.getSnapshot()
+      });
+    }
+  });
 
-app.post("/api/bluetooth/config", (req, res) => {
-  const { enabled, priority } = req.body || {};
-  try {
-    const snapshot = bluetoothAudioMonitor.updateConfig({ enabled, priority });
-    return res.json({ ok: true, snapshot });
-  } catch (err: any) {
-    return res.status(400).json({ ok: false, error: err?.message || 'Configuracion invalida', snapshot: bluetoothAudioMonitor.getSnapshot() });
-  }
-});
+  app.post("/api/bluetooth/set-default", async (req, res) => {
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!deviceId) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Falta deviceId',
+        snapshot: bluetoothAudioMonitor.getSnapshot()
+      });
+    }
+    try {
+      const result = await bluetoothAudioMonitor.setDefaultNow(deviceId);
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        message: err?.message || 'Error cambiando la salida de audio',
+        snapshot: bluetoothAudioMonitor.getSnapshot()
+      });
+    }
+  });
 
-app.post("/api/bluetooth/set-default", async (req, res) => {
-  const deviceId = String(req.body?.deviceId || '').trim();
-  if (!deviceId) return res.status(400).json({ ok: false, message: 'Falta deviceId' });
-  try {
-    const result = await bluetoothAudioMonitor.setDefaultNow(deviceId);
-    return res.json(result);
-  } catch (err: any) {
-    return res.status(500).json({ ok: false, message: err?.message || 'Error cambiando la salida de audio', snapshot: bluetoothAudioMonitor.getSnapshot() });
-  }
-});
-
-app.post("/api/bluetooth/refresh", (req, res) => {
-  try {
-    return res.json({ ok: true, snapshot: bluetoothAudioMonitor.refresh() });
-  } catch (err: any) {
-    return res.status(500).json({ ok: false, message: err?.message || 'Error actualizando el monitor', snapshot: bluetoothAudioMonitor.getSnapshot() });
-  }
-});
+  app.post("/api/bluetooth/refresh", async (req, res) => {
+    try {
+      bluetoothAudioMonitor.ensureStarted();
+      const snapshot = await bluetoothAudioMonitor.refresh();
+      return res.json({ ok: true, snapshot });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        message: err?.message || 'Error actualizando el monitor',
+        snapshot: bluetoothAudioMonitor.getSnapshot()
+      });
+    }
+  });
 
 // Vite middleware in development mode, static in production mode.
   // Se usa .trim() porque al definir la variable desde cmd
@@ -3858,13 +3962,36 @@ app.post("/api/bluetooth/refresh", (req, res) => {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.replace(/\\/g, '/');
+        if (normalized.includes('/assets/')) {
+          // Los nombres de Vite llevan hash: el contenido de una URL nunca cambia.
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (normalized.endsWith('/index.html') || normalized.endsWith('/sw.js') || normalized.endsWith('/manifest.json')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      }
+    }));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
+  server.on('close', () => bluetoothAudioMonitor.stop());
+  const gracefulShutdown = () => {
+    bluetoothAudioMonitor.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.once('SIGINT', gracefulShutdown);
+  process.once('SIGTERM', gracefulShutdown);
+
   server.listen(PORT, "0.0.0.0", () => {
+    const bluetoothConfig = bluetoothAudioMonitor.getConfig();
+    if (bluetoothConfig.enabled && bluetoothConfig.priority.length > 0) {
+      bluetoothAudioMonitor.start();
+    }
     console.log(`SerchTube Music full-stack server running on http://0.0.0.0:${PORT}`);
   });
 }

@@ -88,15 +88,21 @@ const EqualizerModalComponent: React.FC<EqualizerModalProps> = ({
 
   // Animación del VU meter en tiempo real
   useEffect(() => {
-    if (!isTabAudioActive && !isTestGrooveActive) {
+    if (!isOpen || (!isTabAudioActive && !isTestGrooveActive)) {
       setVuLevels([6, 6, 6, 6, 6]);
       return;
     }
+    let cachedAnalyser: AnalyserNode | null = null;
+    let cachedData: Uint8Array | null = null;
     const interval = setInterval(() => {
       const analyser = AudioEngine.getInstance().getAnalyser();
       if (analyser) {
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        analyser.getByteFrequencyData(data);
+        if (cachedAnalyser !== analyser || !cachedData || cachedData.length !== analyser.frequencyBinCount) {
+          cachedAnalyser = analyser;
+          cachedData = new Uint8Array(analyser.frequencyBinCount);
+        }
+        const data = cachedData;
+        analyser.getByteFrequencyData(data as Uint8Array<ArrayBuffer>);
         if (data.length >= 16) {
           const l1 = Math.min(100, Math.max(8, Math.round((data[1] / 255) * 100)));
           const l2 = Math.min(100, Math.max(8, Math.round((data[3] / 255) * 100)));
@@ -116,7 +122,7 @@ const EqualizerModalComponent: React.FC<EqualizerModalProps> = ({
       ]);
     }, 75);
     return () => clearInterval(interval);
-  }, [isTabAudioActive, isTestGrooveActive]);
+  }, [isOpen, isTabAudioActive, isTestGrooveActive]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -949,4 +955,3 @@ const EqualizerModalComponent: React.FC<EqualizerModalProps> = ({
 };
 
 export const EqualizerModal = React.memo(EqualizerModalComponent);
-
