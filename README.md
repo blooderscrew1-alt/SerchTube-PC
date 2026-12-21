@@ -282,3 +282,24 @@ encender la PC: el autoinicio + Windows relanzando lo que estaba abierto). Para 
 - En modo `-Perfil dedicado`: detecta procesos con ese perfil **aunque todavía no
   tengan ventana**, comprueba que el directorio se pueda escribir antes de abrir y,
   si la ventana no aparece en 25 s, aparta el perfil y reintenta con uno limpio.
+
+## Monitor Bluetooth y prioridad de salida de audio (Windows)
+
+En **Ajustes → Monitor Bluetooth y Prioridad de Audio** aparecen las salidas de
+audio Bluetooth conectadas en ese momento. Pulsa **Agregar** para incorporarlas a
+la jerarquia; el numero **1** es el favorito y los botones de flecha cambian el
+orden. La lista se guarda en `serchtube-bluetooth.json` (ignorado por Git) y se
+mantiene por PC.
+
+- Con el cambio automatico activo, al conectarse un favorito se selecciona el
+primer dispositivo disponible de la lista. Si el favorito se desconecta, pasa el
+siguiente conectado. Una eleccion manual hecha desde **Usar** se respeta hasta que
+vuelva a cambiar la conexion.
+- Solo se consideran salidas de audio Bluetooth; los altavoces USB/HDMI no se
+mezclan con la prioridad. El monitor no cambia el volumen.
+- Las rutas `/api/bluetooth/*` solo aceptan conexiones locales de la PC. El
+ayudante de PowerShell se inicia de forma perezosa: no consume recursos hasta que
+se abre esta seccion o existe una lista activa que vigilar.
+- Pruebas: `npm run prueba-bluetooth` (logica, persistencia y jerarquia simulada)
+  y `npm run prueba-bluetooth -- --real` (ayudante real de Windows; comprueba la
+  salida activa sin cambiar el audio del equipo).

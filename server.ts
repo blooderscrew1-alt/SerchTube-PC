@@ -76,8 +76,11 @@ function selectCompressionEncoding(header: unknown): 'br' | 'gzip' | null {
     }
     accepted.set(name, Number.isFinite(quality) ? quality : 0);
   }
-  if ((accepted.get('br') || 0) > 0 || (accepted.get('*') || 0) > 0) return 'br';
-  if ((accepted.get('gzip') || 0) > 0) return 'gzip';
+  const wildcard = accepted.get('*') || 0;
+  const brotliQuality = accepted.has('br') ? (accepted.get('br') || 0) : wildcard;
+  const gzipQuality = accepted.has('gzip') ? (accepted.get('gzip') || 0) : wildcard;
+  if (brotliQuality > 0) return 'br';
+  if (gzipQuality > 0) return 'gzip';
   return null;
 }
 

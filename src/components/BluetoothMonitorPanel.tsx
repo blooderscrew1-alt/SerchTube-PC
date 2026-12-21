@@ -45,7 +45,8 @@ const BluetoothMonitorPanel: React.FC = () => {
       inFlight = true;
       try {
         const next = await fetchBluetoothSnapshot();
-        if (!cancelled) {
+        // No dejar que una encuesta iniciada antes de guardar pise la respuesta nueva.
+        if (!cancelled && !busyRef.current) {
           setSnapshot(next);
           setLoadError(null);
         }
@@ -439,7 +440,7 @@ const BluetoothMonitorPanel: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3">
         <span className="text-[10px] text-gray-500">
           Actualizado: {snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString('es-MX') : '--:--:--'}
-          {' '}· Windows {snapshot.platform}
+          {' '}· {snapshot.platform === 'win32' ? 'Windows' : snapshot.platform}
         </span>
         <button
           type="button"
