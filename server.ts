@@ -6,8 +6,10 @@ import { fileURLToPath } from "url";
 import os from "os";
 import fs from "fs";
 import { createHash, randomUUID } from "crypto";
+import zlib from "zlib";
 import { exec, spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
+import { bluetoothAudioMonitor } from "./bluetoothAudioMonitor.ts";
 import { commandDispatcher, isResumeCommand, ENABLE_SMART_CORRECTION } from "./commandDispatcher.ts";
 import {
   searchYouTubeMusic,
@@ -45,6 +47,9 @@ import {
 const app = express();
 const PORT = 3000;
 
+// Inicializar el monitor Bluetooth al arrancar el servidor
+bluetoothAudioMonitor.start();
+
 // Enable CORS for LAN subnet devices, satellite remotes, and cross-origin health discovery
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -57,6 +62,112 @@ app.use((req, res, next) => {
   next();
 });
 
+// --- Rendimiento: compresion gzip/brotli (reduce mucho el peso de JS/CSS/JSON) ---
+function compressionMiddleware(req: any, res: any, next: any) {
+  const accept = String(req.headers['accept-encoding'] || '');
+  const encoding: 'br' | 'gzip' | null = /\bbr\b/.test(accept) ? 'br' : (/\bgzip\b/.test(accept) ? 'gzip' : null);
+  if (!encoding || req.method === 'HEAD') return next();
+
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  let mode: 'undecided' | 'compress' | 'passthrough' = 'undecided';
+  let chunks: Buffer[] = [];
+  let finished = false;
+
+  const isCompressible = () => {
+    if (res.getHeader('Content-Encoding')) return false;
+    const ct = String(res.getHeader('Content-Type') || '').toLowerCase();
+    if (!ct) return false;
+    if (/(?:event-stream|image\/|audio\/|video\/|octet-stream|application\/(?:zip|pdf|wasm))/.test(ct)) return false;
+    return /(?:json|javascript|ecmascript|css|html|svg|xml|text\/)/.test(ct);
+  };
+
+  const toBuffer = (chunk: any, enc: any): Buffer => {
+    if (chunk === undefined || chunk === null) return Buffer.alloc(0);
+    if (Buffer.isBuffer(chunk)) return chunk;
+    if (typeof chunk === 'string') return Buffer.from(chunk, typeof enc === 'string' ? enc : 'utf8');
+    try { return Buffer.from(chunk); } catch { return Buffer.alloc(0); }
+  };
+
+  (res as any).write = function (chunk: any, enc?: any, cb?: any) {
+    if (typeof enc === 'function') { cb = enc; enc = undefined; }
+    if (mode === 'undecided') {
+      mode = isCompressible() ? 'compress' : 'passthrough';
+    }
+    if (mode === 'passthrough') {
+      return origWrite(chunk, enc, cb);
+    }
+    if (chunk) chunks.push(toBuffer(chunk, enc));
+    if (typeof cb === 'function') cb();
+    return true;
+  };
+
+  (res as any).end = function (chunk?: any, enc?: any, cb?: any) {
+    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; enc = undefined; }
+    else if (typeof enc === 'function') { cb = enc; enc = undefined; }
+    if (finished) return res;
+    finished = true;
+    if (chunk !== undefined && chunk !== null) {
+      if (mode === 'undecided') mode = isCompressible() ? 'compress' : 'passthrough';
+      if (mode === 'compress') chunks.push(toBuffer(chunk, enc));
+    }
+    if (mode === 'passthrough' || mode === 'undecided') {
+      return origEnd(chunk, enc, cb);
+    }
+    const raw = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+    let out: Buffer;
+    try {
+      out = encoding === 'br'
+        ? zlib.brotliCompressSync(raw, { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 })
+        : zlib.gzipSync(raw, { level: 6 });
+    } catch {
+      res.setHeader('Content-Length', String(raw.length));
+      return origEnd(raw, cb);
+    }
+    res.setHeader('Content-Encoding', encoding);
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(out.length));
+    return origEnd(out, cb);
+  };
+
+  next();
+}
+
+// --- Rendimiento: cache en memoria de respuestas GET (TTL) ---
+const apiResponseCache = new Map<string, { at: number; status: number; body: any }>();
+const API_CACHE_MAX_ENTRIES = 500;
+
+function responseCache(ttlMs: number) {
+  return (req: any, res: any, next: any) => {
+    if (req.method !== 'GET') return next();
+    const key = req.originalUrl || req.url || '';
+    const now = Date.now();
+    const hit = apiResponseCache.get(key);
+    if (hit && now - hit.at < ttlMs) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.status(hit.status).json(hit.body);
+    }
+    const originalJson = res.json.bind(res);
+    (res as any).json = (body: any) => {
+      try {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          const serialized = JSON.stringify(body);
+          if (serialized !== undefined && serialized.length < 2_000_000) {
+            apiResponseCache.set(key, { at: Date.now(), status: res.statusCode, body });
+            if (apiResponseCache.size > API_CACHE_MAX_ENTRIES) {
+              const oldest = apiResponseCache.keys().next().value;
+              if (oldest !== undefined) apiResponseCache.delete(oldest);
+            }
+          }
+        }
+      } catch {}
+      return originalJson(body);
+    };
+    next();
+  };
+}
+
+app.use(compressionMiddleware);
 app.use(express.json());
 
 // System Shutdown State Tracker
@@ -3696,7 +3807,45 @@ async function startServer() {
     }
   });
 
-  // Vite middleware in development mode, static in production mode.
+  // --- Rutas de Monitor Bluetooth ---
+app.get("/api/bluetooth/status", (req, res) => {
+  res.json(bluetoothAudioMonitor.getSnapshot());
+});
+
+app.get("/api/bluetooth/config", (req, res) => {
+  res.json({ ...bluetoothAudioMonitor.getConfig(), snapshot: bluetoothAudioMonitor.getSnapshot() });
+});
+
+app.post("/api/bluetooth/config", (req, res) => {
+  const { enabled, priority } = req.body || {};
+  try {
+    const snapshot = bluetoothAudioMonitor.updateConfig({ enabled, priority });
+    return res.json({ ok: true, snapshot });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Configuracion invalida', snapshot: bluetoothAudioMonitor.getSnapshot() });
+  }
+});
+
+app.post("/api/bluetooth/set-default", async (req, res) => {
+  const deviceId = String(req.body?.deviceId || '').trim();
+  if (!deviceId) return res.status(400).json({ ok: false, message: 'Falta deviceId' });
+  try {
+    const result = await bluetoothAudioMonitor.setDefaultNow(deviceId);
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, message: err?.message || 'Error cambiando la salida de audio', snapshot: bluetoothAudioMonitor.getSnapshot() });
+  }
+});
+
+app.post("/api/bluetooth/refresh", (req, res) => {
+  try {
+    return res.json({ ok: true, snapshot: bluetoothAudioMonitor.refresh() });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, message: err?.message || 'Error actualizando el monitor', snapshot: bluetoothAudioMonitor.getSnapshot() });
+  }
+});
+
+// Vite middleware in development mode, static in production mode.
   // Se usa .trim() porque al definir la variable desde cmd
   // ("set NODE_ENV=production && node ...") el valor puede quedar con un espacio.
   const modoProduccion = (process.env.NODE_ENV || "").trim() === "production";

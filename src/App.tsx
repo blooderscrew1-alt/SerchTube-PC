@@ -39,6 +39,36 @@ import { isPureResumePhrase, extractYouTubeId, isValidYouTubeId, isValidTrackTit
 import { applyTrackMetadata, cleanQueueTrack, needsTitleRepair, getTrackDisplayTitle, getTrackDisplayArtist } from './utils/queueTracks';
 import { getEnthusiasticFeedback } from './utils/speechPhrases';
 
+/**
+ * Debounce function to limit execution frequency
+ * Returns a debounced version of the callback that will only fire after `delay` ms
+ * of no new calls.
+ * Optimized: callback is captured via ref, so the useCallback doesn't need to depend on it.
+ */
+function useDebounce<T extends (...args: any[]) => void>(callback: T, delay: number) {
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const callbackRef = useRef(callback);
+  callbackRef.current = callback;
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  return useCallback((...args: Parameters<T>) => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+    }
+    timeoutRef.current = setTimeout(() => {
+      callbackRef.current(...args);
+    }, delay);
+  }, [delay]);
+}
+
+// Gamepad Controls Props
 interface GamepadControlsProps {
   onVolumeStep: (delta: number, source: 'teclado' | 'control') => void;
   onMuteToggle: (source: 'teclado' | 'control') => void;
@@ -51,6 +81,7 @@ interface GamepadControlsProps {
 /**
  * Hook para soportar Mandos y Controles USB / Bluetooth (Xbox, PlayStation, Mandos genéricos, Volantes)
  * Permite cambiar el volumen EXCLUSIVO de la aplicación SerchTube sin alterar el volumen de Windows.
+ * Optimizado: callbacks capturados por ref, dependencias minimizadas.
  */
 function useGamepadControls({
   onVolumeStep,
@@ -68,17 +99,15 @@ function useGamepadControls({
     onPreviousTrack,
     onNotify
   });
-
-  useEffect(() => {
-    callbacksRef.current = {
-      onVolumeStep,
-      onMuteToggle,
-      onPlayPauseToggle,
-      onNextTrack,
-      onPreviousTrack,
-      onNotify
-    };
-  });
+  // Capturar callbacks en ref para evitar re-creación en cada render
+  callbacksRef.current = {
+    onVolumeStep,
+    onMuteToggle,
+    onPlayPauseToggle,
+    onNextTrack,
+    onPreviousTrack,
+    onNotify
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || !navigator.getGamepads) {
@@ -88,6 +117,8 @@ function useGamepadControls({
     const prevButtonStates = new Map<number, boolean>();
     const lastVolumeRepeatTime = { up: 0, down: 0 };
     let animationFrameId: number | null = null;
+    let lastPollTime = 0;
+    const POLL_INTERVAL = 30; // ~33 Hz throttle
 
     const handleGamepadConnected = (e: GamepadEvent) => {
       const name = e.gamepad.id ? e.gamepad.id.replace(/\s*\(Vendor:.*$/, '') : 'Control';
@@ -104,8 +135,26 @@ function useGamepadControls({
     window.addEventListener('gamepaddisconnected', handleGamepadDisconnected);
 
     const pollGamepads = () => {
-      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
       const now = performance.now();
+
+      // Throttle polling to ~30 Hz (33ms interval) para reducir CPU
+      if (now - lastPollTime < POLL_INTERVAL) {
+        animationFrameId = requestAnimationFrame(pollGamepads);
+        return;
+      }
+      lastPollTime = now;
+
+      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+
+      // Si no hay gamepads conectados, detener el RAF para ahorrar CPU
+      const hasConnectedGamepad = gamepads.some(gp => gp && gp.connected);
+      if (!hasConnectedGamepad) {
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+        return;
+      }
 
       for (const gp of gamepads) {
         if (!gp || !gp.connected) continue;
@@ -117,23 +166,24 @@ function useGamepadControls({
 
         const btnKey = (btnIndex: number) => gp.index * 100 + btnIndex;
 
-        const checkTriggerOnce = (btnIndex: number, action: () => void) => {
+        const checkTriggerOnce = (btnIndex: number, actionRef: () => void) => {
           const key = btnKey(btnIndex);
           const currentlyPressed = isPressed(btnIndex);
           const wasPressed = prevButtonStates.get(key) || false;
 
           if (currentlyPressed && !wasPressed) {
-            action();
+            actionRef();
           }
           prevButtonStates.set(key, currentlyPressed);
         };
 
         // 1. Subir volumen App (D-Pad Arriba: botón 12, o RB/R1: botón 5)
         const isVolUpPressed = isPressed(12) || isPressed(5);
-        const wasVolUpPressed = (prevButtonStates.get(btnKey(12)) || prevButtonStates.get(btnKey(5))) || false;
+        // Usar ref para acceder al valor actual
+        const onVolumeStepRef = callbacksRef.current.onVolumeStep;
         if (isVolUpPressed) {
-          if (!wasVolUpPressed || now - lastVolumeRepeatTime.up > 180) {
-            callbacksRef.current.onVolumeStep(1, 'control');
+          if (!prevButtonStates.has(btnKey(12)) || !prevButtonStates.has(btnKey(5)) || now - lastVolumeRepeatTime.up > 180) {
+            onVolumeStepRef(1, 'control');
             lastVolumeRepeatTime.up = now;
           }
         }
@@ -142,10 +192,9 @@ function useGamepadControls({
 
         // 2. Bajar volumen App (D-Pad Abajo: botón 13, o LB/L1: botón 4)
         const isVolDownPressed = isPressed(13) || isPressed(4);
-        const wasVolDownPressed = (prevButtonStates.get(btnKey(13)) || prevButtonStates.get(btnKey(4))) || false;
         if (isVolDownPressed) {
-          if (!wasVolDownPressed || now - lastVolumeRepeatTime.down > 180) {
-            callbacksRef.current.onVolumeStep(-1, 'control');
+          if (!prevButtonStates.has(btnKey(13)) || !prevButtonStates.has(btnKey(4)) || now - lastVolumeRepeatTime.down > 180) {
+            onVolumeStepRef(-1, 'control');
             lastVolumeRepeatTime.down = now;
           }
         }
@@ -153,18 +202,22 @@ function useGamepadControls({
         prevButtonStates.set(btnKey(4), isPressed(4));
 
         // 3. Silenciar / Activar sonido (L3: botón 10, o Select/Back: botón 8)
-        checkTriggerOnce(10, () => callbacksRef.current.onMuteToggle('control'));
-        checkTriggerOnce(8, () => callbacksRef.current.onMuteToggle('control'));
+        const onMuteToggleRef = callbacksRef.current.onMuteToggle;
+        checkTriggerOnce(10, () => onMuteToggleRef('control'));
+        checkTriggerOnce(8, () => onMuteToggleRef('control'));
 
         // 4. Play / Pausa (Botón A / Cruz: botón 0, o Start: botón 9)
-        checkTriggerOnce(0, () => callbacksRef.current.onPlayPauseToggle());
-        checkTriggerOnce(9, () => callbacksRef.current.onPlayPauseToggle());
+        const onPlayPauseToggleRef = callbacksRef.current.onPlayPauseToggle;
+        checkTriggerOnce(0, () => onPlayPauseToggleRef());
+        checkTriggerOnce(9, () => onPlayPauseToggleRef());
 
         // 5. Siguiente canción (D-Pad Derecha: botón 15)
-        checkTriggerOnce(15, () => callbacksRef.current.onNextTrack());
+        const onNextTrackRef = callbacksRef.current.onNextTrack;
+        checkTriggerOnce(15, () => onNextTrackRef());
 
         // 6. Canción anterior (D-Pad Izquierda: botón 14)
-        checkTriggerOnce(14, () => callbacksRef.current.onPreviousTrack());
+        const onPreviousTrackRef = callbacksRef.current.onPreviousTrack;
+        checkTriggerOnce(14, () => onPreviousTrackRef());
       }
 
       animationFrameId = requestAnimationFrame(pollGamepads);
@@ -179,7 +232,7 @@ function useGamepadControls({
         cancelAnimationFrame(animationFrameId);
       }
     };
-  }, []);
+  }, []); // Dependency array vacío: usamos refs en lugar de dependencias reactivas
 }
 
 export default function App() {
@@ -229,8 +282,7 @@ export default function App() {
   const [playlistQueue, setPlaylistQueue] = useState<Track[]>([]);
   const [playlistIndex, setPlaylistIndex] = useState<number>(0);
 
-  // Guarda la cola y el índice ante cambios durante la sesión activa
-  useEffect(() => {
+  const debouncePlaylistSave = useDebounce(() => {
     try {
       if (playlistQueue.length > 0) {
         const hasta = Math.max(200, playlistQueue.length);
@@ -241,10 +293,14 @@ export default function App() {
         localStorage.removeItem('serchtube_playlist_index');
       }
     } catch (e) {}
+  }, 500); // Guardar cada 500ms como máximo
+
+  // Guarda la cola y el índice ante cambios durante la sesión activa
+  useEffect(() => {
+    debouncePlaylistSave();
   }, [playlistQueue, playlistIndex]);
 
-  // Guarda la canción activa mientras dure la sesión
-  useEffect(() => {
+  const debounceLastTrackSave = useDebounce(() => {
     try {
       if (playerState.currentTrack?.id) {
         localStorage.setItem('serchtube_last_track', JSON.stringify(playerState.currentTrack));
@@ -252,7 +308,7 @@ export default function App() {
         localStorage.removeItem('serchtube_last_track');
       }
     } catch (e) {}
-  }, [playerState.currentTrack?.id]);
+  }, 1000); // Guardar cada 1s como máximo
 
   const playlistQueueRef = useRef<Track[]>(playlistQueue);
   playlistQueueRef.current = playlistQueue;

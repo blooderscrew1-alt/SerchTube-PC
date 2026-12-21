@@ -26,6 +26,7 @@ import {
 } from '../services/autoShutdownService';
 import { SpeechConfig, SpeechService } from '../services/speechService';
 import { AudioEngine } from '../services/audioEngine';
+import BluetoothMonitorModal from './BluetoothMonitorModal';
 import { NEURAL_VOICES, NEURAL_VOICE_GROUPS, DEFAULT_NEURAL_VOICE, isNeuralTtsSupported, getNeuralProvider, subscribeNeuralProvider } from '../services/neuralTts';
 import { VIDEO_QUALITY_OPTIONS, PLAYBACK_SPEED_OPTIONS, getQualityOption } from '../utils/quality';
 import { extractYouTubeId, getYouTubeWatchUrl, getYouTubeThumbnail } from '../utils/youtube';
@@ -579,6 +580,14 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   const [autoStartEnabled, setAutoStartEnabled] = useState<boolean>(false);
   const [autoStartLoading, setAutoStartLoading] = useState<boolean>(false);
   const [autoStartMessage, setAutoStartMessage] = useState<string>('');
+
+  // Bluetooth Monitor State
+  const [bluetoothEnabled, setBluetoothEnabled] = useState<boolean>(false);
+  const [bluetoothPriority, setBluetoothPriority] = useState<Array<{ id: string; name: string; connected?: boolean; isDefault?: boolean }>>( [
+    { id: '', name: 'Dispositivo 1', connected: false, isDefault: false },
+    { id: '', name: 'Dispositivo 2', connected: false, isDefault: false },
+    { id: '', name: 'Dispositivo 3', connected: false, isDefault: false }
+  ]);
   useEffect(() => {
     let cancelled = false;
     fetch('/api/system/auto-start-status')
