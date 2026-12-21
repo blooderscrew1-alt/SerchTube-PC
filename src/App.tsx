@@ -772,12 +772,25 @@ export default function App() {
     phase: 'ready' | 'counting' | 'speak_now';
   }>({ active: false, remaining: 0, total: 0, phase: 'ready' });
   const delayedMicIntervalRef = useRef<any>(null);
+  const delayedMicActiveRef = useRef<boolean>(false);
+  const delayedMicAuxTimersRef = useRef<Set<any>>(new Set());
+
+  const scheduleDelayedMicAux = useCallback((callback: () => void, delayMs: number) => {
+    const timer = setTimeout(() => {
+      delayedMicAuxTimersRef.current.delete(timer);
+      callback();
+    }, delayMs);
+    delayedMicAuxTimersRef.current.add(timer);
+  }, []);
 
   const cancelDelayedMicCountdown = useCallback(() => {
     if (delayedMicIntervalRef.current) {
       clearInterval(delayedMicIntervalRef.current);
       delayedMicIntervalRef.current = null;
     }
+    delayedMicAuxTimersRef.current.forEach(timer => clearTimeout(timer));
+    delayedMicAuxTimersRef.current.clear();
+    delayedMicActiveRef.current = false;
     setDelayedMicCountdown({ active: false, remaining: 0, total: 0, phase: 'ready' });
   }, []);
 
@@ -871,6 +884,7 @@ export default function App() {
 
     // 2. Salir del salvapantallas
     setIsScreensaverActive(false);
+    delayedMicActiveRef.current = true;
 
     // 3. Atenuar música de inmediato para preparar la sala
     if (playerStateRef.current.isPlaying) {
@@ -895,7 +909,7 @@ export default function App() {
 
     // Breve pausa para mostrar "¿LISTO?" (200ms si <=1s, 350ms si >1s) y luego iniciar conteo numérico
     const readyDelay = totalSeconds <= 1 ? 200 : 350;
-    setTimeout(() => {
+    scheduleDelayedMicAux(() => {
       setDelayedMicCountdown(prev => prev.active ? { ...prev, phase: 'counting' } : prev);
     }, readyDelay);
 
@@ -924,6 +938,7 @@ export default function App() {
         }
       } else {
         // Conteo finalizado ➔ ¡HABLA AHORA!
+        delayedMicActiveRef.current = false;
         if (delayedMicIntervalRef.current) {
           clearInterval(delayedMicIntervalRef.current);
           delayedMicIntervalRef.current = null;
@@ -958,6 +973,7 @@ export default function App() {
 
         if (activeListeningTimerRef.current) clearTimeout(activeListeningTimerRef.current);
         activeListeningTimerRef.current = setTimeout(() => {
+          delayedMicActiveRef.current = false;
           setIsAwaitingCommandAfterWakeWord(false);
           isAwaitingCommandRef.current = false;
           SpeechService.getInstance().setAwaitingCommand(false);
@@ -972,12 +988,12 @@ export default function App() {
         }, 5000);
 
         // Desvanecer el cartel de "¡HABLA AHORA!" a los 900ms para mostrar la animación completa de escucha
-        setTimeout(() => {
+        scheduleDelayedMicAux(() => {
           setDelayedMicCountdown({ active: false, remaining: 0, total: 0, phase: 'ready' });
         }, 900);
       }
     }, 100);
-  }, [cancelDelayedMicCountdown]);
+  }, [cancelDelayedMicCountdown, scheduleDelayedMicAux]);
 
   // ⚡ Apertura del Micrófono:
   // Atiende órdenes de abrir micrófono y detección de palabra clave,
@@ -987,10 +1003,13 @@ export default function App() {
     const isAlreadyAwaiting = isAwaitingCommandRef.current;
     const isDirectActive = isDirectMicActiveRef.current;
     const elapsedSinceLastActivation = now - lastMicActivationTimeRef.current;
+    if (force && delayedMicActiveRef.current) {
+      cancelDelayedMicCountdown();
+    }
 
     // 🛡️ FILTRO MULTI-DISPOSITIVO (PC + Nodos Satélites / Móviles QR):
     if (!force) {
-      if (isAlreadyAwaiting || isDirectActive || delayedMicCountdown.active) {
+      if (isAlreadyAwaiting || isDirectActive || delayedMicActiveRef.current) {
         console.log(`[SerchTube Mic Filter] 🛡️ Micrófono ya está activo o en cuenta regresiva (${source}). Petición redundante ignorada.`);
         return false;
       }
@@ -1071,7 +1090,7 @@ export default function App() {
     }, 5000);
 
     return true;
-  }, [cancelDelayedMicCountdown, delayedMicCountdown.active, startDelayedCountdownAndOpen]);
+  }, [cancelDelayedMicCountdown, startDelayedCountdownAndOpen]);
 
   // 5b. Auto Shutdown PC / System Timer State
   const [autoShutdownConfig, setAutoShutdownConfig] = useState<AutoShutdownConfig>(() => {
@@ -1837,6 +1856,12 @@ export default function App() {
         const parsed = wakeEnabled ? parseWakeWord(transcript, wakeWordStr) : null;
         const traePalabraClave = !!parsed?.hasWakeWord;
 
+        // La palabra clave siempre saca del protector de pantalla, incluso si la
+        // apertura del mic se descarta por estar ya activo o en cuenta regresiva.
+        if (wakeEnabled && traePalabraClave) {
+          setIsScreensaverActive(false);
+        }
+
         if (wakeEnabled && !isAwaiting && !isDirectActive && traePalabraClave && parsed) {
           if (parsed.isWakeWordOnly) {
             // Apertura instantánea en milisegundos tras escuchar la palabra clave u orden de abrir micro
@@ -1980,6 +2005,7 @@ export default function App() {
             } else {
               // User said "Música, reproduce Maná" or "Música siguiente" -> Immediate execution
               setIsScreensaverActive(false);
+              cancelDelayedMicCountdown();
               if (activeListeningTimerRef.current) clearTimeout(activeListeningTimerRef.current);
               setIsAwaitingCommandAfterWakeWord(false);
               isAwaitingCommandRef.current = false;
@@ -2005,6 +2031,7 @@ export default function App() {
             }
 
             setIsScreensaverActive(false);
+            cancelDelayedMicCountdown();
             if (activeListeningTimerRef.current) clearTimeout(activeListeningTimerRef.current);
             setIsAwaitingCommandAfterWakeWord(false);
             isAwaitingCommandRef.current = false;
@@ -2137,6 +2164,7 @@ export default function App() {
   // Handle Strict Screensaver Inactivity Timer
   // Rule: When music is paused or stopped, after inactivityTimeoutSeconds of no user activity,
   // the screensaver strictly activates. Dismissing it while music is still paused restarts the timer so it strictly returns.
+  const isAssistantProcessingOrSpeaking = systemStatus === 'processing' || systemStatus === 'speaking';
   useEffect(() => {
     if (screensaverTimerRef.current) {
       clearTimeout(screensaverTimerRef.current);
@@ -2149,18 +2177,31 @@ export default function App() {
       return;
     }
 
-    // 2. If music is actively playing, dismiss screensaver and clear timer
+    // 2. Mientras el asistente está escuchando, en cuenta regresiva o procesando
+    //    una orden, el protector NO debe reaparecer sobre la pantalla de escucha.
+    //    El contador de inactividad se reanuda cuando la interacción termina.
+    const isAssistantInteractionActive =
+      delayedMicCountdown.active ||
+      isAwaitingCommandAfterWakeWord ||
+      isDirectMicActive ||
+      isAssistantProcessingOrSpeaking;
+    if (isAssistantInteractionActive) {
+      if (isScreensaverActive) setIsScreensaverActive(false);
+      return;
+    }
+
+    // 3. If music is actively playing, dismiss screensaver and clear timer
     if (playerState.isPlaying) {
       setIsScreensaverActive(false);
       return;
     }
 
-    // 3. If screensaver is already active, no countdown needed
+    // 4. If screensaver is already active, no countdown needed
     if (isScreensaverActive) {
       return;
     }
 
-    // 4. Music is paused/stopped and screensaver is not active:
+    // 5. Music is paused/stopped and screensaver is not active:
     // Strictly countdown and reset on user interaction
     const timeoutSeconds = Math.max(5, screensaverConfig.inactivityTimeoutSeconds || 30);
     const timeoutMs = timeoutSeconds * 1000;
@@ -2196,7 +2237,11 @@ export default function App() {
     playerState.isPlaying,
     screensaverConfig.enabled,
     screensaverConfig.inactivityTimeoutSeconds,
-    isScreensaverActive
+    isScreensaverActive,
+    delayedMicCountdown.active,
+    isAwaitingCommandAfterWakeWord,
+    isDirectMicActive,
+    isAssistantProcessingOrSpeaking
   ]);
 
   // =========================================================================
@@ -2525,6 +2570,7 @@ export default function App() {
   const handleSpokenCommand = useCallback(async (transcript: string) => {
     const rawTranscript = (transcript || '').trim();
     if (!rawTranscript) return;
+    cancelDelayedMicCountdown();
 
     // 🛡️ Deduplicación Rápida de Transcripción: Evitar llamadas concurrentes con el mismo texto
     const now = Date.now();
@@ -2583,7 +2629,7 @@ export default function App() {
       setSystemStatus('idle');
       speech.setProcessingCommand(false);
     }
-  }, [speechConfig.personality, nodeRole]);
+  }, [speechConfig.personality, nodeRole, cancelDelayedMicCountdown]);
 
   // Modificar el volumen EXCLUSIVO de la aplicación SerchTube (0 a 15) desde teclado o control, sin alterar el volumen de Windows
   const handleAppVolumeStep = useCallback((delta: number, source: 'teclado' | 'control' = 'teclado') => {
