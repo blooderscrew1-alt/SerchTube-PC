@@ -2156,7 +2156,7 @@ export default function App() {
   useEffect(() => {
     if (nodeRole !== 'master' || !playerState.isPlaying) return;
     const interval = setInterval(() => {
-      NodeSyncService.getInstance().broadcastMasterState(playerStateRef.current, getUpcomingQueueRef.current());
+      NodeSyncService.getInstance().broadcastPlaybackProgress(playerStateRef.current);
     }, 2000);
     return () => clearInterval(interval);
   }, [playerState.isPlaying, nodeRole]);

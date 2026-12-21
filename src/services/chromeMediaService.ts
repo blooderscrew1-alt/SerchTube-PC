@@ -13,6 +13,9 @@ export class ChromeMediaService {
   private onNextCallback?: () => void;
   private onPrevCallback?: () => void;
   private onSeekCallback?: (time: number) => void;
+  private lastMetadataKey = '';
+  private lastMediaPlaybackState = '';
+  private lastPositionKey = '';
 
   private constructor() {
     this.initSilentAudio();
@@ -116,38 +119,48 @@ export class ChromeMediaService {
 
     // 1. Manage silent audio to retain Chrome Tab Media Lock
     if (playerState.isPlaying) {
-      this.silentAudio?.play().catch(() => {});
+      if (this.silentAudio?.paused) this.silentAudio.play().catch(() => {});
     } else {
-      this.silentAudio?.pause();
+      if (this.silentAudio && !this.silentAudio.paused) this.silentAudio.pause();
     }
 
     // 2. Media Session API
     if ('mediaSession' in navigator) {
       try {
-        navigator.mediaSession.playbackState = playerState.isPlaying ? 'playing' : 'paused';
+        const playbackState = playerState.isPlaying ? 'playing' : 'paused';
+        if (playbackState !== this.lastMediaPlaybackState) {
+          navigator.mediaSession.playbackState = playbackState;
+          this.lastMediaPlaybackState = playbackState;
+        }
 
         if (track) {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: track.title,
-            artist: track.artist,
-            album: 'SerchTube Music Cockpit',
-            artwork: [
-              { src: track.thumbnail, sizes: '96x96', type: 'image/jpeg' },
-              { src: track.thumbnail, sizes: '128x128', type: 'image/jpeg' },
-              { src: track.thumbnail, sizes: '192x192', type: 'image/jpeg' },
-              { src: track.thumbnail, sizes: '256x256', type: 'image/jpeg' },
-              { src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' },
-            ]
-          });
+          const metadataKey = `${track.id}|${track.thumbnail}|${track.title}|${track.artist}`;
+          if (metadataKey !== this.lastMetadataKey) {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: track.title,
+              artist: track.artist,
+              album: 'SerchTube Music Cockpit',
+              artwork: [
+                { src: track.thumbnail, sizes: '96x96', type: 'image/jpeg' },
+                { src: track.thumbnail, sizes: '128x128', type: 'image/jpeg' },
+                { src: track.thumbnail, sizes: '192x192', type: 'image/jpeg' },
+                { src: track.thumbnail, sizes: '256x256', type: 'image/jpeg' },
+                { src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' },
+              ]
+            });
+            this.lastMetadataKey = metadataKey;
+          }
         }
 
         // Position state for scrubbers in Chrome Notification / Media control popups
         if (playerState.duration > 0 && typeof navigator.mediaSession.setPositionState === 'function') {
-          navigator.mediaSession.setPositionState({
-            duration: Math.max(1, playerState.duration),
-            playbackRate: 1,
-            position: Math.min(playerState.currentTime, playerState.duration)
-          });
+          const duration = Math.max(1, playerState.duration);
+          const position = Math.min(playerState.currentTime, duration);
+          const positionKey = `${duration}|${position}`;
+          if (positionKey !== this.lastPositionKey) {
+            navigator.mediaSession.setPositionState({ duration, playbackRate: 1, position });
+            this.lastPositionKey = positionKey;
+          }
         }
       } catch (e) {
         // Safe ignore

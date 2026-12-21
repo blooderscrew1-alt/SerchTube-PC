@@ -3,21 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   BluetoothAudioDevice,
+  BluetoothLastConnect,
   BluetoothLastSwitch,
   BluetoothMonitorConfig,
+  BluetoothPairedDevice,
   BluetoothPriorityEntry,
   BluetoothSnapshot
 } from './src/types/bluetooth.ts';
 
-export type { BluetoothAudioDevice, BluetoothLastSwitch, BluetoothMonitorConfig, BluetoothPriorityEntry, BluetoothSnapshot };
+export type { BluetoothAudioDevice, BluetoothLastConnect, BluetoothLastSwitch, BluetoothMonitorConfig, BluetoothPairedDevice, BluetoothPriorityEntry, BluetoothSnapshot };
 
 const CONFIG_FILE = 'serchtube-bluetooth.json';
 const RUNTIME_DIR = '.serchtube-runtime';
 const MAX_PRIORITY_ENTRIES = 32;
 const RECONCILE_DEBOUNCE_MS = 200;
-const POLL_INTERVAL_MS = 1000;
 const RETRY_COOLDOWN_MS = 12000;
 const SET_DEFAULT_TIMEOUT_MS = 4500;
+const CONNECT_RETRY_MS = 10000;
+const CONNECT_SUCCESS_RETRY_MS = 6000;
+const CONNECT_TIMEOUT_MS = 25000;
 const MAX_STDOUT_BUFFER = 1024 * 1024;
 
 export function normalizeBluetoothKey(value: string): string {
@@ -29,8 +33,21 @@ export function normalizeBluetoothKey(value: string): string {
     .trim();
 }
 
+function simplifyBluetoothName(value: string): string {
+  return normalizeBluetoothKey(
+    String(value || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\b(?:estereo|estéreo|stereo|manos libres|handsfree|hands-free|inalambrico|inalámbrico|bluetooth|audio)\b/gi, ' ')
+  );
+}
+
 function cleanText(value: unknown, maxLength: number): string {
   return String(value ?? '').replace(/\0/g, '').trim().slice(0, maxLength);
+}
+
+export function normalizeBluetoothAddress(value: unknown): string {
+  const compact = String(value ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  return /^[0-9A-F]{12}$/.test(compact) ? compact : '';
 }
 
 export function sanitizePriority(raw: unknown): BluetoothPriorityEntry[] {
@@ -43,12 +60,14 @@ export function sanitizePriority(raw: unknown): BluetoothPriorityEntry[] {
     if (result.length >= MAX_PRIORITY_ENTRIES) break;
     let id = '';
     let name = '';
+    let address = '';
     if (typeof item === 'string') {
       name = cleanText(item, 240);
     } else if (item && typeof item === 'object') {
-      const candidate = item as { id?: unknown; name?: unknown };
+      const candidate = item as { id?: unknown; name?: unknown; address?: unknown };
       id = cleanText(candidate.id, 512);
       name = cleanText(candidate.name, 240);
+      address = normalizeBluetoothAddress(candidate.address);
     }
     if (!id && !name) continue;
 
@@ -58,7 +77,7 @@ export function sanitizePriority(raw: unknown): BluetoothPriorityEntry[] {
 
     if (id) seenIds.add(id);
     if (nameKey) seenNames.add(nameKey);
-    result.push({ id, name: name || id });
+    result.push({ id, name: name || id, ...(address ? { address } : {}) });
   }
   return result;
 }
@@ -76,16 +95,48 @@ $code = @"
 using System;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
 
 public class SerchTubeAudioApi {
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
     [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyConfigClient { }
 
-    // La lectura de stdin ocurre en un hilo del pool administrado. Console.In.ReadLineAsync
-    // de Windows PowerShell puede quedar sincronico con tuberias y bloquear el sondeo.
-    public static Task<string> ReadCommandLine() {
-        return Task.Run((Func<string>)(() => Console.In.ReadLine()));
+    // Un hilo lee stdin y despierta al bucle principal solo cuando llega una orden.
+    // Asi el ayudante duerme entre sondeos en vez de despertar cada 80 ms.
+    static readonly ConcurrentQueue<string> _commandLines = new ConcurrentQueue<string>();
+    static readonly AutoResetEvent _commandReady = new AutoResetEvent(false);
+    static volatile bool _inputClosed = false;
+    static int _connecting = 0;
+
+    public static void StartCommandReader() {
+        Task.Run((Action)(() => {
+            try {
+                while (true) {
+                    string line = Console.In.ReadLine();
+                    if (line == null) break;
+                    _commandLines.Enqueue(line);
+                    _commandReady.Set();
+                }
+            } catch { }
+            finally {
+                _inputClosed = true;
+                _commandReady.Set();
+            }
+        }));
+    }
+
+    public static string WaitCommand(int timeoutMs, out bool closed) {
+        closed = false;
+        string line;
+        if (_commandLines.TryDequeue(out line)) return line;
+        if (!_inputClosed) {
+            _commandReady.WaitOne(Math.Max(0, Math.Min(timeoutMs, 2000)));
+        }
+        if (_commandLines.TryDequeue(out line)) return line;
+        closed = _inputClosed;
+        return null;
     }
 
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -205,6 +256,179 @@ public class SerchTubeAudioApi {
             return Marshal.GetHRForException(ex);
         }
     }
+
+    // --- Bluetooth clasico: lista de equipos emparejados y conexion A2DP ---
+    [StructLayout(LayoutKind.Sequential)] public struct BLUETOOTH_ADDRESS { public ulong ullLong; }
+    [StructLayout(LayoutKind.Sequential)] public struct BLUETOOTH_SYSTEMTIME {
+        public ushort wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct BLUETOOTH_DEVICE_INFO {
+        public uint dwSize;
+        public BLUETOOTH_ADDRESS Address;
+        public uint ulClassofDevice;
+        [MarshalAs(UnmanagedType.Bool)] public bool fConnected;
+        [MarshalAs(UnmanagedType.Bool)] public bool fRemembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool fAuthenticated;
+        public BLUETOOTH_SYSTEMTIME stLastSeen;
+        public BLUETOOTH_SYSTEMTIME stLastUsed;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)] public string szName;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct BLUETOOTH_DEVICE_SEARCH_PARAMS {
+        public uint dwSize;
+        [MarshalAs(UnmanagedType.Bool)] public bool fReturnAuthenticated;
+        [MarshalAs(UnmanagedType.Bool)] public bool fReturnRemembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool fReturnUnknown;
+        [MarshalAs(UnmanagedType.Bool)] public bool fReturnConnected;
+        [MarshalAs(UnmanagedType.Bool)] public bool fIssueInquiry;
+        public byte cTimeoutMultiplier;
+        public IntPtr hRadio;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct BLUETOOTH_FIND_RADIO_PARAMS { public uint dwSize; }
+
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    static extern IntPtr BluetoothFindFirstRadio(ref BLUETOOTH_FIND_RADIO_PARAMS pbtfrp, out IntPtr phRadio);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool BluetoothFindRadioClose(IntPtr hFind);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    static extern uint BluetoothGetDeviceInfo(IntPtr hRadio, ref BLUETOOTH_DEVICE_INFO pbtdi);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    static extern IntPtr BluetoothFindFirstDevice(ref BLUETOOTH_DEVICE_SEARCH_PARAMS pbtsp, ref BLUETOOTH_DEVICE_INFO pbtdi);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool BluetoothFindNextDevice(IntPtr hFind, ref BLUETOOTH_DEVICE_INFO pbtdi);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool BluetoothFindDeviceClose(IntPtr hFind);
+    [DllImport("bthprops.cpl", SetLastError = true)]
+    static extern uint BluetoothSetServiceState(IntPtr hRadio, ref BLUETOOTH_DEVICE_INFO pbtdi, ref Guid pGuidService, uint dwServiceFlags);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool CloseHandle(IntPtr hObject);
+
+    static BLUETOOTH_DEVICE_INFO NewBluetoothDeviceInfo() {
+        BLUETOOTH_DEVICE_INFO info = new BLUETOOTH_DEVICE_INFO();
+        info.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_DEVICE_INFO));
+        info.szName = "";
+        return info;
+    }
+
+    static string BluetoothAddressToString(ulong value) {
+        byte[] bytes = BitConverter.GetBytes(value);
+        return string.Format("{0:X2}{1:X2}{2:X2}{3:X2}{4:X2}{5:X2}", bytes[5], bytes[4], bytes[3], bytes[2], bytes[1], bytes[0]);
+    }
+
+    static bool TryParseBluetoothAddress(string text, out BLUETOOTH_ADDRESS address) {
+        address = new BLUETOOTH_ADDRESS();
+        string compact = (text ?? "").Trim().Replace(":", "").Replace("-", "").Replace(" ", "").ToUpperInvariant();
+        if (compact.Length != 12) return false;
+        byte[] bytes = new byte[8];
+        for (int i = 0; i < 6; i++) {
+            byte part;
+            if (!byte.TryParse(compact.Substring(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out part)) return false;
+            bytes[5 - i] = part;
+        }
+        address.ullLong = BitConverter.ToUInt64(bytes, 0);
+        return true;
+    }
+
+    public static string[] ListPairedBluetoothDevices() {
+        var list = new List<string>();
+        IntPtr radioFind = IntPtr.Zero;
+        IntPtr radio = IntPtr.Zero;
+        try {
+            var radioParams = new BLUETOOTH_FIND_RADIO_PARAMS();
+            radioParams.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_FIND_RADIO_PARAMS));
+            radioFind = BluetoothFindFirstRadio(ref radioParams, out radio);
+            if (radioFind == IntPtr.Zero || radio == IntPtr.Zero) return list.ToArray();
+
+            var search = new BLUETOOTH_DEVICE_SEARCH_PARAMS();
+            search.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_DEVICE_SEARCH_PARAMS));
+            search.fReturnAuthenticated = true;
+            search.fReturnRemembered = true;
+            search.fReturnConnected = true;
+            search.fReturnUnknown = false;
+            search.fIssueInquiry = false;
+            search.cTimeoutMultiplier = 1;
+            search.hRadio = radio;
+
+            var info = NewBluetoothDeviceInfo();
+            IntPtr find = BluetoothFindFirstDevice(ref search, ref info);
+            if (find != IntPtr.Zero) {
+                try {
+                    while (true) {
+                        string name = Clean(info.szName).Trim();
+                        list.Add(
+                            BluetoothAddressToString(info.Address.ullLong) + "|" + name + "|" +
+                            (info.fConnected ? "1" : "0") + "|" + (info.fAuthenticated ? "1" : "0") + "|" +
+                            (info.fRemembered ? "1" : "0") + "|" + info.ulClassofDevice.ToString()
+                        );
+                        info = NewBluetoothDeviceInfo();
+                        if (!BluetoothFindNextDevice(find, ref info)) break;
+                    }
+                } finally {
+                    BluetoothFindDeviceClose(find);
+                }
+            }
+        } catch { }
+        finally {
+            if (radio != IntPtr.Zero) CloseHandle(radio);
+            if (radioFind != IntPtr.Zero) BluetoothFindRadioClose(radioFind);
+        }
+        return list.ToArray();
+    }
+
+    static int EnsureBluetoothService(IntPtr radio, ref BLUETOOTH_DEVICE_INFO info, Guid service) {
+        int hr = unchecked((int)BluetoothSetServiceState(radio, ref info, ref service, 1));
+        if (hr == 0) return 0;
+        // Si el servicio figura habilitado pero el equipo esta dormido/apagado,
+        // Windows exige deshabilitarlo y habilitarlo para volver a paginar.
+        BluetoothSetServiceState(radio, ref info, ref service, 0);
+        return unchecked((int)BluetoothSetServiceState(radio, ref info, ref service, 1));
+    }
+
+    static int ConnectBluetoothAudioByAddress(string addressText) {
+        if (Interlocked.Exchange(ref _connecting, 1) != 0) return -3;
+        IntPtr radioFind = IntPtr.Zero;
+        IntPtr radio = IntPtr.Zero;
+        try {
+            BLUETOOTH_ADDRESS address;
+            if (!TryParseBluetoothAddress(addressText, out address)) return -11;
+            var radioParams = new BLUETOOTH_FIND_RADIO_PARAMS();
+            radioParams.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_FIND_RADIO_PARAMS));
+            radioFind = BluetoothFindFirstRadio(ref radioParams, out radio);
+            if (radioFind == IntPtr.Zero || radio == IntPtr.Zero) return -10;
+
+            var info = NewBluetoothDeviceInfo();
+            info.Address = address;
+            uint getResult = BluetoothGetDeviceInfo(radio, ref info);
+            if (getResult != 0) return unchecked((int)getResult);
+            if (!info.fRemembered && !info.fAuthenticated) return 1168;
+
+            Guid a2dpSink = new Guid("0000110B-0000-1000-8000-00805F9B34FB");
+            Guid avrcpController = new Guid("0000110E-0000-1000-8000-00805F9B34FB");
+            int result = EnsureBluetoothService(radio, ref info, a2dpSink);
+            // AVRCP es opcional: algunos parlantes no lo exponen y no debe impedir el audio.
+            EnsureBluetoothService(radio, ref info, avrcpController);
+            return result;
+        } catch (Exception ex) {
+            return Marshal.GetHRForException(ex);
+        } finally {
+            if (radio != IntPtr.Zero) CloseHandle(radio);
+            if (radioFind != IntPtr.Zero) BluetoothFindRadioClose(radioFind);
+            Interlocked.Exchange(ref _connecting, 0);
+        }
+    }
+
+    public static void StartConnectBluetoothAudio(string addressText, string requestId) {
+        Task.Run((Action)(() => {
+            int hr = ConnectBluetoothAudioByAddress(addressText);
+            try {
+                Console.WriteLine("##CONNECT##" + requestId + "|" + hr);
+                Console.Out.Flush();
+            } catch { }
+        }));
+    }
 }
 "@
 
@@ -221,7 +445,10 @@ function Write-Line([string]$prefix, [string]$text) {
 
 $script:lastSignature = ''
 $script:lastBtScan = -1000000
+$script:lastPairedScan = -1000000
+$script:lastRawKey = ''
 $script:btPnpNames = @()
+$script:pairedRaw = @()
 
 function Get-ConnectedBluetoothNames {
     $names = New-Object System.Collections.ArrayList
@@ -238,49 +465,101 @@ function Get-ConnectedBluetoothNames {
     return ,$names.ToArray()
 }
 
-$readTask = $null
+function Get-NameKey([string]$text) {
+    if (-not $text) { return '' }
+    $norm = $text.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
+    $norm = [regex]::Replace($norm, '[\u0300-\u036f]', '')
+    return ([regex]::Replace($norm, '\s+', ' ')).Trim()
+}
+
+function Find-PairedAddress([string]$friendly, [string]$desc, $paired) {
+    $haystack = Get-NameKey ($friendly + ' ' + $desc)
+    $bestKey = ''
+    $bestAddress = ''
+    foreach ($p in $paired) {
+        $key = Get-NameKey ([string]$p.name)
+        if ($key.Length -ge 3 -and $haystack.Contains($key) -and $key.Length -gt $bestKey.Length) {
+            $bestKey = $key
+            $bestAddress = [string]$p.address
+        }
+    }
+    if ($bestAddress) { return $bestAddress }
+    if ($paired.Count -eq 1 -and $paired[0].isAudio) { return [string]$paired[0].address }
+    return ''
+}
+
+function Convert-PairedLines($lines) {
+    $result = @()
+    foreach ($raw in @($lines)) {
+        $parts = @([string]$raw -split '\|', 6)
+        if ($parts.Count -lt 6) { continue }
+        $cod = [uint32]$parts[5]
+        $majorClass = ([int]($cod -shr 8)) -band 0x1F
+        $result += @{
+            address = [string]$parts[0]
+            name = [string]$parts[1]
+            connected = ($parts[2] -eq '1')
+            authenticated = ($parts[3] -eq '1')
+            remembered = ($parts[4] -eq '1')
+            isAudio = ($majorClass -eq 4)
+        }
+    }
+    return $result
+}
+
 $nextPoll = 0
-try { $readTask = [SerchTubeAudioApi]::ReadCommandLine() } catch { $readTask = $null }
+[SerchTubeAudioApi]::StartCommandReader()
 
 while ($true) {
-    if ($null -ne $readTask -and $readTask.IsCompleted) {
-        $line = $null
-        try { $line = $readTask.Result } catch { $line = $null }
-        $readTask = $null
-        if ($null -eq $line) { break }
-        try { $readTask = [SerchTubeAudioApi]::ReadCommandLine() } catch { $readTask = $null }
-        if ($line.Trim().Length -gt 0) {
-            try {
-                $cmd = $line | ConvertFrom-Json
-                if ($cmd.cmd -eq 'setDefault') {
-                    $targetId = [string]$cmd.deviceId
-                    $hr = [SerchTubeAudioApi]::SetDefault($targetId)
-                    $response = @{
-                        requestId = [string]$cmd.requestId
-                        ok = ($hr -eq 0)
-                        hr = $hr
-                    } | ConvertTo-Json -Compress
-                    Write-Line '##RES##' $response
-                    $nextPoll = 0
-                } elseif ($cmd.cmd -eq 'refresh') {
-                    $nextPoll = 0
-                    $script:lastBtScan = -1000000
-                    $script:lastSignature = ''
-                }
-            } catch {}
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $waitMs = [int][Math]::Max(0, [Math]::Min(2000, $nextPoll - $nowMs))
+    $closed = $false
+    $line = [SerchTubeAudioApi]::WaitCommand($waitMs, [ref]$closed)
+    if ($closed -and $null -eq $line) { break }
+    if ($null -ne $line -and ([string]$line).Trim().Length -gt 0) {
+        try {
+            $cmd = $line | ConvertFrom-Json
+            if ($cmd.cmd -eq 'setDefault') {
+                $targetId = [string]$cmd.deviceId
+                $hr = [SerchTubeAudioApi]::SetDefault($targetId)
+                $response = @{
+                    requestId = [string]$cmd.requestId
+                    ok = ($hr -eq 0)
+                    hr = $hr
+                } | ConvertTo-Json -Compress
+                Write-Line '##RES##' $response
+                $nextPoll = 0
+            } elseif ($cmd.cmd -eq 'refresh') {
+                $nextPoll = 0
+                $script:lastBtScan = -1000000
+                $script:lastPairedScan = -1000000
+                $script:lastRawKey = ''
+                $script:lastSignature = ''
+            } elseif ($cmd.cmd -eq 'connect') {
+                [SerchTubeAudioApi]::StartConnectBluetoothAudio([string]$cmd.address, [string]$cmd.requestId)
+            }
+        } catch {
+            Write-Line '##ERR##' ([string]$_.Exception.Message)
         }
     }
 
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    if ($now -ge $nextPoll) {
-        $nextPoll = $now + 1000
-        try {
-            if (($now - $script:lastBtScan) -ge 10000) {
-                $script:lastBtScan = $now
-                $script:btPnpNames = @(Get-ConnectedBluetoothNames)
+    if ($now -lt $nextPoll) { continue }
+    $nextPoll = $now + 1500
+    try {
+            if (($now - $script:lastPairedScan) -ge 2000) {
+                $script:lastPairedScan = $now
+                $script:pairedRaw = @([SerchTubeAudioApi]::ListPairedBluetoothDevices())
             }
+            $paired = @(Convert-PairedLines $script:pairedRaw)
             $rawDevices = [SerchTubeAudioApi]::ListRender()
             $defaultId = [string][SerchTubeAudioApi]::GetDefaultId()
+            $rawKey = [string]($rawDevices -join '|')
+            if ((($now - $script:lastBtScan) -ge 30000) -or ($rawKey -ne $script:lastRawKey)) {
+                $script:lastBtScan = $now
+                $script:lastRawKey = $rawKey
+                $script:btPnpNames = @(Get-ConnectedBluetoothNames)
+            }
             $audio = @()
             $btDevices = @()
             foreach ($raw in $rawDevices) {
@@ -301,12 +580,17 @@ while ($true) {
                         }
                     }
                 }
+                $deviceAddress = ''
+                if ($isBt) {
+                    $deviceAddress = Find-PairedAddress $friendly $desc $paired
+                }
                 $audio += @{
                     id = $devId
                     name = $friendly
                     deviceDesc = $desc
                     enumerator = $enum
                     isBluetooth = [bool]$isBt
+                    address = $deviceAddress
                 }
                 if ($isBt) {
                     $already = $false
@@ -314,29 +598,28 @@ while ($true) {
                         if ($b.endpointId -eq $devId -or $b.name -eq $friendly) { $already = $true; break }
                     }
                     if (-not $already) {
-                        $btDevices += @{ name = $friendly; endpointId = $devId; hasAudioEndpoint = $true }
+                        $btDevices += @{ name = $friendly; endpointId = $devId; address = $deviceAddress; hasAudioEndpoint = $true }
                     }
                 }
             }
-            $deviceKey = (($audio | ForEach-Object { $_.id + '=' + $_.isBluetooth }) -join ';')
-            $signature = $defaultId + '||' + $deviceKey + '||' + (($script:btPnpNames) -join ';')
+            $deviceKey = (($audio | ForEach-Object { $_.id + '=' + $_.isBluetooth + '=' + $_.address }) -join ';')
+            $signature = $defaultId + '||' + $deviceKey + '||' + (($script:btPnpNames) -join ';') + '||' + (($script:pairedRaw) -join ';')
             if ($signature -ne $script:lastSignature) {
                 $script:lastSignature = $signature
                 $state = @{
                     type = 'state'
                     audioDevices = @($audio)
                     bluetoothDevices = @($btDevices)
+                    pairedDevices = @($paired)
                     bluetoothPnp = @($script:btPnpNames)
                     defaultDeviceId = $defaultId
                     updatedAt = $now
                 }
                 Write-Line '##BT##' ($state | ConvertTo-Json -Compress -Depth 6)
             }
-        } catch {
-            Write-Line '##ERR##' ([string]$_.Exception.Message)
-        }
+    } catch {
+        Write-Line '##ERR##' ([string]$_.Exception.Message)
     }
-    Start-Sleep -Milliseconds 80
 }
 `;
 
@@ -345,9 +628,19 @@ interface PendingSet {
   timer: NodeJS.Timeout;
 }
 
+interface PendingConnect {
+  requestId: string;
+  key: string;
+  address: string;
+  name: string;
+  timer: NodeJS.Timeout;
+}
+
 export class BluetoothAudioMonitor {
   private readonly platform: NodeJS.Platform;
   private readonly configPath: string;
+  private readonly connectRetryMs: number;
+  private readonly connectTimeoutMs: number;
 
   private proc: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuffer = '';
@@ -356,29 +649,36 @@ export class BluetoothAudioMonitor {
   private restartTimer: NodeJS.Timeout | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   private reconcileTimer: NodeJS.Timeout | null = null;
+  private connectTimer: NodeJS.Timeout | null = null;
   private restartDelay = 1000;
   private requestSequence = 0;
 
   private config: BluetoothMonitorConfig = { enabled: true, priority: [] };
   private configLoaded = false;
   private audioDevices: BluetoothAudioDevice[] = [];
+  private pairedDevices: BluetoothPairedDevice[] = [];
   private defaultDeviceId = '';
   private connectedSignature: string | null = null;
   private lastSwitch: BluetoothLastSwitch | null = null;
+  private lastConnect: BluetoothLastConnect | null = null;
   private lastError: string | null = null;
   private updatedAt = 0;
   private lastAttemptAt = 0;
   private lastAttemptId = '';
   private lastAttemptOk = true;
   private pendingSet = new Map<string, PendingSet>();
+  private pendingConnect: PendingConnect | null = null;
+  private connectAttempts = new Map<string, number>();
   private setQueue: Promise<void> = Promise.resolve();
   private stateWaiters = new Set<(snapshot: BluetoothSnapshot) => void>();
   private helperFiles = new Set<string>();
   private exitHookAttached = false;
 
-  constructor(options: { platform?: NodeJS.Platform; configFile?: string } = {}) {
+  constructor(options: { platform?: NodeJS.Platform; configFile?: string; connectRetryMs?: number; connectTimeoutMs?: number } = {}) {
     this.platform = options.platform ?? process.platform;
     this.configPath = path.resolve(options.configFile || path.join(process.cwd(), CONFIG_FILE));
+    this.connectRetryMs = Math.max(50, options.connectRetryMs ?? CONNECT_RETRY_MS);
+    this.connectTimeoutMs = Math.max(500, options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
   }
 
   private readonly onProcessExit = () => {
@@ -417,6 +717,7 @@ export class BluetoothAudioMonitor {
     }
     this.clearTimers();
     this.failPendingSet();
+    this.failPendingConnect(-1);
     this.killHelper();
     for (const file of Array.from(this.helperFiles)) this.removeHelperFile(file);
     for (const waiter of Array.from(this.stateWaiters)) waiter(this.getSnapshot());
@@ -424,12 +725,13 @@ export class BluetoothAudioMonitor {
   }
 
   private clearTimers() {
-    for (const timer of [this.restartTimer, this.retryTimer, this.reconcileTimer]) {
+    for (const timer of [this.restartTimer, this.retryTimer, this.reconcileTimer, this.connectTimer]) {
       if (timer) clearTimeout(timer);
     }
     this.restartTimer = null;
     this.retryTimer = null;
     this.reconcileTimer = null;
+    this.connectTimer = null;
   }
 
   private killHelper() {
@@ -491,6 +793,8 @@ export class BluetoothAudioMonitor {
       this.proc = child;
       this.stdoutBuffer = '';
       this.connectedSignature = null;
+      this.pairedDevices = [];
+      this.connectAttempts.clear();
 
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => this.handleStdout(chunk));
@@ -511,6 +815,7 @@ export class BluetoothAudioMonitor {
         if (this.proc === child) {
           this.proc = null;
           this.failPendingSet();
+          this.failPendingConnect(-1);
         }
         this.removeHelperFile(scriptPath);
         if (this.stopping) return;
@@ -555,6 +860,12 @@ export class BluetoothAudioMonitor {
         } else if (line.startsWith('##RES##')) {
           const response = JSON.parse(line.slice(7));
           this.resolvePendingSet(String(response?.requestId || ''), Boolean(response?.ok), Number(response?.hr || 0));
+        } else if (line.startsWith('##CONNECT##')) {
+          const payload = line.slice(11);
+          const separator = payload.lastIndexOf('|');
+          if (separator > 0) {
+            this.resolvePendingConnect(payload.slice(0, separator), Number(payload.slice(separator + 1)));
+          }
         } else if (line.startsWith('##ERR##')) {
           this.lastError = line.slice(7).trim() || 'Error del monitor Bluetooth';
         }
@@ -582,14 +893,90 @@ export class BluetoothAudioMonitor {
         deviceDesc: cleanText(raw?.deviceDesc, 240),
         enumerator: cleanText(raw?.enumerator, 80),
         isBluetooth: Boolean(raw?.isBluetooth),
+        address: Boolean(raw?.isBluetooth) ? normalizeBluetoothAddress(raw?.address) : '',
         isDefault: false
       });
     }
     return devices;
   }
 
+  private normalizePairedDevices(payload: any): BluetoothPairedDevice[] {
+    if (!Array.isArray(payload?.pairedDevices)) return [];
+    const seen = new Set<string>();
+    const devices: BluetoothPairedDevice[] = [];
+    for (const raw of payload.pairedDevices) {
+      const address = normalizeBluetoothAddress(raw?.address);
+      if (!address || seen.has(address)) continue;
+      seen.add(address);
+      devices.push({
+        address,
+        name: cleanText(raw?.name, 240) || address,
+        connected: Boolean(raw?.connected),
+        authenticated: Boolean(raw?.authenticated),
+        remembered: Boolean(raw?.remembered),
+        isAudio: Boolean(raw?.isAudio)
+      });
+    }
+    return devices;
+  }
+
+  private findPairedByName(name: string, deviceDesc = ''): BluetoothPairedDevice | null {
+    const full = normalizeBluetoothKey(`${name || ''} ${deviceDesc || ''}`);
+    const simple = simplifyBluetoothName(name || '') || normalizeBluetoothKey(name || '');
+    let best: BluetoothPairedDevice | null = null;
+    let bestScore = 0;
+    for (const paired of this.pairedDevices) {
+      if (!paired.address || !paired.name) continue;
+      const pairedFull = normalizeBluetoothKey(paired.name);
+      const pairedSimple = simplifyBluetoothName(paired.name);
+      let score = 0;
+      if (pairedFull.length >= 3 && full.includes(pairedFull)) score = pairedFull.length + 10;
+      else if (pairedSimple.length >= 3 && simple && simple === pairedSimple) score = 1000;
+      else if (pairedSimple.length >= 4 && simple && (simple.includes(pairedSimple) || pairedSimple.includes(simple))) {
+        score = pairedSimple.length;
+      }
+      if (score > bestScore) {
+        best = paired;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  private findPairedByAddress(address: string): BluetoothPairedDevice | null {
+    return this.pairedDevices.find(paired => paired.address === address) || null;
+  }
+
+  private fillAudioAddresses() {
+    for (const device of this.audioDevices) {
+      if (!device.isBluetooth) {
+        device.address = '';
+        continue;
+      }
+      if (!device.address) {
+        device.address = this.findPairedByName(device.name, device.deviceDesc)?.address || '';
+      }
+    }
+  }
+
+  private resolveAddressForEntry(entry: BluetoothPriorityEntry): string {
+    const stored = normalizeBluetoothAddress(entry.address);
+    if (stored) return stored;
+    const active = this.findDevice(entry)?.address;
+    if (active) return normalizeBluetoothAddress(active);
+    return this.findPairedByName(entry.name)?.address || '';
+  }
+
+  private resolveAddressForDevice(device: BluetoothAudioDevice): string {
+    const stored = normalizeBluetoothAddress(device.address);
+    if (stored) return stored;
+    return this.findPairedByName(device.name, device.deviceDesc)?.address || '';
+  }
+
   public applyDeviceState(payload: any) {
     this.audioDevices = this.normalizeDeviceState(payload);
+    this.pairedDevices = this.normalizePairedDevices(payload);
+    this.fillAudioAddresses();
     this.defaultDeviceId = cleanText(payload?.defaultDeviceId, 512);
     this.updatedAt = Number(payload?.updatedAt) || Date.now();
     if (this.proc) this.lastError = null;
@@ -599,10 +986,12 @@ export class BluetoothAudioMonitor {
     this.connectedSignature = signature;
 
     if (connectionChanged) {
+      this.connectAttempts.clear();
       this.scheduleReconcile(true);
     } else if (!this.lastAttemptOk && this.lastAttemptId && this.lastAttemptId !== this.defaultDeviceId) {
       this.scheduleRetry();
     }
+    this.scheduleAutoConnect(connectionChanged ? 80 : 300);
 
     for (const waiter of Array.from(this.stateWaiters)) waiter(this.getSnapshot());
     this.stateWaiters.clear();
@@ -629,6 +1018,141 @@ export class BluetoothAudioMonitor {
   private clearRetry() {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
+  }
+
+  private scheduleAutoConnect(delayMs = 500) {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+    if (
+      this.stopping ||
+      this.platform !== 'win32' ||
+      !this.config.enabled ||
+      this.config.priority.length === 0 ||
+      !this.proc
+    ) return;
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      this.attemptAutoConnect();
+    }, Math.max(30, delayMs));
+    this.connectTimer.unref?.();
+  }
+
+  private attemptAutoConnect() {
+    this.ensureConfig();
+    if (
+      this.stopping ||
+      this.platform !== 'win32' ||
+      !this.config.enabled ||
+      this.config.priority.length === 0 ||
+      !this.proc
+    ) return;
+    if (this.pendingConnect) {
+      this.scheduleAutoConnect(1200);
+      return;
+    }
+
+    // Solo se intenta conectar un favorito que este POR ENCIMA de la salida
+    // activa. Si el #1 esta apagado, se rota al #2/#3 para no quedarse esperando.
+    const activeIndex = this.config.priority.findIndex(entry => Boolean(this.findDevice(entry)));
+    if (activeIndex === 0) {
+      // El favorito ya esta conectado y en uso: no hace falta despertar al monitor.
+      return;
+    }
+    const limit = activeIndex > 0 ? activeIndex : this.config.priority.length;
+    const now = Date.now();
+    let nextRetryAt = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < limit; index++) {
+      const entry = this.config.priority[index];
+      const address = this.resolveAddressForEntry(entry);
+      if (!address) continue;
+      const lastAttempt = this.connectAttempts.get(address) || 0;
+      if (now - lastAttempt < this.connectRetryMs) {
+        nextRetryAt = Math.min(nextRetryAt, lastAttempt + this.connectRetryMs);
+        continue;
+      }
+      this.connectAttempts.set(address, now);
+      const name = entry.name || this.findPairedByAddress(address)?.name || 'Dispositivo Bluetooth';
+      this.startAutoConnect(address, name);
+      return;
+    }
+    const waitMs = Number.isFinite(nextRetryAt) ? Math.max(100, nextRetryAt - now + 30) : 2500;
+    this.scheduleAutoConnect(waitMs);
+  }
+
+  private startAutoConnect(address: string, name: string) {
+    const proc = this.proc;
+    if (!proc) return;
+    const requestId = `c-${Date.now().toString(36)}-${++this.requestSequence}`;
+    const timer = setTimeout(() => {
+      const pending = this.pendingConnect;
+      if (pending?.requestId === requestId) this.resolvePendingConnect(requestId, -2);
+    }, this.connectTimeoutMs);
+    timer.unref?.();
+    this.pendingConnect = { requestId, key: address, address, name, timer };
+    try {
+      proc.stdin.write(JSON.stringify({ cmd: 'connect', requestId, address }) + '\n', err => {
+        if (err) this.resolvePendingConnect(requestId, -1);
+      });
+    } catch {
+      this.resolvePendingConnect(requestId, -1);
+    }
+  }
+
+  private describeConnectError(hr: number): string {
+    if (hr === -2) return 'Windows tardo demasiado en responder al intentar conectar.';
+    if (hr === -3) return 'Ya hay otra conexion Bluetooth en curso.';
+    if (hr === -10) return 'No hay un adaptador Bluetooth disponible en esta PC.';
+    if (hr === -11) return 'La direccion Bluetooth guardada no es valida.';
+    if (hr === 1168 || hr === 0x490) return 'Windows ya no reconoce este dispositivo como emparejado. Vuelve a emparejarlo.';
+    if (hr === -2147024809 || hr === 0x80070057) return 'Windows no pudo iniciar la conexion: el dispositivo no esta disponible o ya no esta emparejado.';
+    if (hr === 87) return 'Windows no pudo iniciar la conexion A2DP (servicio de audio no disponible).';
+    return 'No se pudo conectar automaticamente; Windows devolvio el codigo ' + hr + '.';
+  }
+
+  private resolvePendingConnect(requestId: string, hr: number) {
+    const pending = this.pendingConnect;
+    if (!pending || pending.requestId !== requestId) return;
+    clearTimeout(pending.timer);
+    this.pendingConnect = null;
+    const ok = hr === 0;
+    this.lastConnect = {
+      at: Date.now(),
+      ok,
+      name: pending.name,
+      message: ok
+        ? 'Windows inicio la conexion; esperando la salida de audio.'
+        : this.describeConnectError(hr)
+    };
+    this.updatedAt = Date.now();
+    if (ok) {
+      // Si A2DP tarda unos segundos, se reintenta suavemente despues sin esperar el cooldown largo.
+      this.connectAttempts.set(pending.address, Date.now() - this.connectRetryMs + CONNECT_SUCCESS_RETRY_MS);
+    }
+    if (ok) {
+      const refreshTimer = setTimeout(() => {
+        if (!this.proc) return;
+        try { this.proc.stdin.write(JSON.stringify({ cmd: 'refresh' }) + '\n'); } catch {}
+      }, 350);
+      refreshTimer.unref?.();
+    }
+    this.scheduleAutoConnect(ok ? 500 : 300);
+  }
+
+  private failPendingConnect(hr: number) {
+    const pending = this.pendingConnect;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingConnect = null;
+    if (this.stopping) return;
+    this.lastConnect = {
+      at: Date.now(),
+      ok: false,
+      name: pending.name,
+      message: hr === -1
+        ? 'El ayudante de Bluetooth se reinicio; se reintentara la conexion.'
+        : this.describeConnectError(hr)
+    };
+    this.updatedAt = Date.now();
   }
 
   private findDevice(entry: BluetoothPriorityEntry): BluetoothAudioDevice | null {
@@ -853,10 +1377,17 @@ export class BluetoothAudioMonitor {
     this.lastAttemptId = '';
     this.lastAttemptOk = true;
     this.lastAttemptAt = 0;
+    this.connectAttempts.clear();
     this.connectedSignature = this.computeConnectedSignature();
     this.updatedAt = Date.now();
     if (this.config.enabled && this.config.priority.length > 0) this.ensureStarted();
-    if (this.config.enabled) this.reconcile(true);
+    if (this.config.enabled) {
+      this.scheduleAutoConnect(120);
+      this.reconcile(true);
+    } else if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
     return this.getSnapshot();
   }
 
@@ -865,7 +1396,9 @@ export class BluetoothAudioMonitor {
     this.lastAttemptId = '';
     this.lastAttemptOk = true;
     this.lastAttemptAt = 0;
+    this.connectAttempts.clear();
     if (!this.proc) return this.getSnapshot();
+    this.scheduleAutoConnect(80);
 
     const stateArrived = new Promise<void>(resolve => {
       const waiter = (snapshot: BluetoothSnapshot) => {
@@ -909,6 +1442,7 @@ export class BluetoothAudioMonitor {
     this.ensureConfig();
     const devices: BluetoothAudioDevice[] = this.audioDevices.map(device => ({
       ...device,
+      address: device.isBluetooth ? this.resolveAddressForDevice(device) : '',
       isDefault: Boolean(this.defaultDeviceId) && device.id === this.defaultDeviceId
     }));
     const matched = this.computeMatchedTarget();
@@ -919,8 +1453,10 @@ export class BluetoothAudioMonitor {
       enabled: this.config.enabled,
       priority: this.config.priority.map(entry => {
         const device = this.findDevice(entry);
+        const address = this.resolveAddressForEntry(entry);
         return {
           ...entry,
+          ...(address ? { address } : {}),
           id: device?.id || entry.id,
           name: device?.name || entry.name || '',
           connected: Boolean(device),
@@ -928,9 +1464,11 @@ export class BluetoothAudioMonitor {
         };
       }),
       audioDevices: devices,
+      pairedDevices: this.pairedDevices.map(paired => ({ ...paired })),
       defaultDeviceId: this.defaultDeviceId,
       matchedPriorityId: matched?.device?.id || null,
       lastSwitch: this.lastSwitch ? { ...this.lastSwitch } : null,
+      lastConnect: this.lastConnect ? { ...this.lastConnect } : null,
       error: this.lastError,
       updatedAt: this.updatedAt
     };

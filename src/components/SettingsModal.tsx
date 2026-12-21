@@ -2723,7 +2723,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             id="bluetooth_monitor"
             title="Monitor Bluetooth y Prioridad de Audio"
             icon={<Headphones size={16} />}
-            summary="Agrega tus auriculares o bocinas Bluetooth en orden de jerarquia (1, 2, 3...). El primero disponible se activa automaticamente al conectarse."
+            summary="Agrega tus auriculares o bocinas Bluetooth en orden de jerarquia (1, 2, 3...). Al encenderse, SerchTube los conecta y transfiere el audio al primero disponible; si se apaga, pasa al siguiente."
             badge={
               <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
                 AUTO

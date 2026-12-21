@@ -476,6 +476,61 @@ export class NodeSyncService {
     }));
   }
 
+  /**
+   * Actualizacion ligera para el tick de posicion (cada 2 s). No reenvia la cola
+   * de hasta 200 pistas: los satelites conservan la ultima cola recibida.
+   */
+  public broadcastPlaybackProgress(state: Partial<PlayerState>) {
+    if (this.config.role !== 'master' || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+
+    const currentTrack = state.currentTrack || null;
+    let durationSec = 240;
+    if (currentTrack?.duration) {
+      const parts = currentTrack.duration.split(':');
+      if (parts.length === 2) {
+        durationSec = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+      }
+    }
+    const currentTrackId = currentTrack?.id || '';
+    const thumbnail = currentTrack?.thumbnail && !currentTrack.thumbnail.includes('unsplash')
+      ? currentTrack.thumbnail
+      : (currentTrackId ? `https://i.ytimg.com/vi/${currentTrackId}/hqdefault.jpg` : '');
+    const cleanedCurrent = currentTrack ? cleanQueueTrack(currentTrack) : null;
+    const volume = typeof state.volume === 'number' ? Math.round(state.volume) : 10;
+    const volumePercent = Math.round((volume / 15) * 100);
+
+    this.ws.send(JSON.stringify({
+      type: 'playback_state',
+      room: this.config.room,
+      isPlaying: state.isPlaying ?? false,
+      currentTrack: cleanedCurrent ? {
+        id: currentTrackId,
+        videoId: currentTrackId,
+        title: cleanedCurrent.title,
+        name: cleanedCurrent.title,
+        artist: cleanedCurrent.artist,
+        duration: durationSec,
+        position: Math.round(state.currentTime ?? 0),
+        thumbnail,
+        miniatura: thumbnail
+      } : null,
+      volume,
+      volumePercent,
+      rawPercent: volumePercent,
+      isMuted: state.isMuted ?? false
+    }));
+
+    this.ws.send(JSON.stringify({
+      type: 'state_update',
+      room: this.config.room,
+      nodeId: this.config.nodeId,
+      nodeName: this.config.nodeName,
+      role: 'master',
+      timestamp: Date.now(),
+      payload: state
+    }));
+  }
+
   // Master sends confirmation / ACK to Satellite when a command is executed
   public sendCommandAck(nodeId: string, message: string, success: boolean = true) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;

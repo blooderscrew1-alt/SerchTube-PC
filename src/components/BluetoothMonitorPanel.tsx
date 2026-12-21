@@ -91,7 +91,7 @@ const BluetoothMonitorPanel: React.FC = () => {
   }, []);
 
   const savedPriority = useMemo<BluetoothPriorityEntry[]>(
-    () => (snapshot?.priority || []).map(({ id, name }) => ({ id, name })),
+    () => (snapshot?.priority || []).map(({ id, name, address }) => ({ id, name, ...(address ? { address } : {}) })),
     [snapshot?.priority]
   );
 
@@ -189,7 +189,7 @@ const BluetoothMonitorPanel: React.FC = () => {
             type="button"
             role="switch"
             aria-checked={snapshot.enabled}
-            aria-label="Cambio automatico de salida Bluetooth"
+            aria-label="Conexion y cambio automatico Bluetooth"
             disabled={controlsLocked}
             onClick={() => {
               const nextEnabled = !snapshot.enabled;
@@ -214,8 +214,8 @@ const BluetoothMonitorPanel: React.FC = () => {
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
           {snapshot.enabled
-            ? 'Al conectarse un dispositivo de la lista se elige el primero disponible. Si el primero se desconecta, pasa automaticamente el siguiente.'
-            : 'El monitor sigue detectando dispositivos, pero no cambia la salida de audio.'}
+            ? 'Al encenderse un dispositivo de la lista, Windows lo conecta y el audio se transfiere al primero disponible. Si se apaga, pasa automaticamente al siguiente.'
+            : 'El monitor sigue detectando dispositivos, pero no conecta ni cambia la salida de audio.'}
         </p>
       </div>
 
@@ -284,7 +284,7 @@ const BluetoothMonitorPanel: React.FC = () => {
                     type="button"
                     disabled={controlsLocked || inList}
                     onClick={() => {
-                      const next = [...savedPriority, { id: device.id, name: device.name }];
+                      const next = [...savedPriority, { id: device.id, name: device.name, ...(device.address ? { address: device.address } : {}) }];
                       void savePriority(next, `"${device.name}" agregado a la prioridad.`);
                     }}
                     className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer disabled:cursor-default ${
@@ -347,6 +347,9 @@ const BluetoothMonitorPanel: React.FC = () => {
                         {entry.connected ? 'Conectado' : 'No conectado'}
                       </span>
                       {entry.isDefault && <span className="font-mono text-emerald-300">· EN USO</span>}
+                      {snapshot.enabled && !entry.connected && !entry.address && (
+                        <span className="text-amber-300">· Sin direccion Bluetooth para reconectar</span>
+                      )}
                     </div>
                   </div>
 
@@ -434,6 +437,22 @@ const BluetoothMonitorPanel: React.FC = () => {
             </span>
           </div>
           <p className="mt-1 text-gray-300">{snapshot.lastSwitch.name}: {snapshot.lastSwitch.message || (snapshot.lastSwitch.ok ? 'Salida cambiada.' : 'Error.')}</p>
+        </div>
+      )}
+
+      {snapshot.lastConnect && (
+        <div className={`rounded-xl border px-4 py-3 text-xs ${
+          snapshot.lastConnect.ok
+            ? 'border-sky-500/20 bg-sky-500/[0.03] text-gray-300'
+            : 'border-amber-500/20 bg-amber-500/[0.03] text-amber-200'
+        }`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-white">Ultimo intento de conexion automatica</span>
+            <span className="font-mono text-[10px] text-gray-500">
+              {snapshot.lastConnect.at ? new Date(snapshot.lastConnect.at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}
+            </span>
+          </div>
+          <p className="mt-1 text-gray-300">{snapshot.lastConnect.name}: {snapshot.lastConnect.message || (snapshot.lastConnect.ok ? 'Conexion iniciada.' : 'No se pudo conectar.')}</p>
         </div>
       )}
 

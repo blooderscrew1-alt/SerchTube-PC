@@ -291,15 +291,23 @@ la jerarquia; el numero **1** es el favorito y los botones de flecha cambian el
 orden. La lista se guarda en `serchtube-bluetooth.json` (ignorado por Git) y se
 mantiene por PC.
 
-- Con el cambio automatico activo, al conectarse un favorito se selecciona el
-primer dispositivo disponible de la lista. Si el favorito se desconecta, pasa el
-siguiente conectado. Una eleccion manual hecha desde **Usar** se respeta hasta que
-vuelva a cambiar la conexion.
+- Con **Conexion y cambio automatico** activo, SerchTube intenta conectar por A2DP
+el favorito que aun no tiene salida activa, espera a que Windows publique el
+endpoint de audio y transfiere la salida. Si el favorito esta apagado, rota a los
+siguientes de la lista; al encenderse, vuelve a probar el de mayor prioridad. Si
+el favorito en uso se apaga, pasa automaticamente al siguiente conectado. Una
+eleccion manual hecha desde **Usar** se respeta hasta que vuelva a cambiar la
+conexion.
+- Para reconectar, la bocina debe estar previamente emparejada con Windows. La
+direccion Bluetooth se guarda junto al endpoint; si la lista viene de una version
+anterior, se resuelve por nombre desde los dispositivos emparejados.
 - Solo se consideran salidas de audio Bluetooth; los altavoces USB/HDMI no se
 mezclan con la prioridad. El monitor no cambia el volumen.
 - Las rutas `/api/bluetooth/*` solo aceptan conexiones locales de la PC. El
-ayudante de PowerShell se inicia de forma perezosa: no consume recursos hasta que
-se abre esta seccion o existe una lista activa que vigilar.
+ayudante de PowerShell se inicia de forma perezosa y espera por evento a la
+proxima orden o sondeo (cada 1.5 s; sin sondeos cuando el favorito ya esta en uso).
+Los intentos de conexion corren en un hilo aparte para no bloquear el audio ni la
+interfaz.
 - Pruebas: `npm run prueba-bluetooth` (logica, persistencia y jerarquia simulada)
   y `npm run prueba-bluetooth -- --real` (ayudante real de Windows; comprueba la
   salida activa sin cambiar el audio del equipo).

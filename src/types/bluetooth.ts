@@ -1,6 +1,7 @@
 export interface BluetoothPriorityEntry {
   id: string;
   name: string;
+  address?: string;
 }
 
 export interface BluetoothMonitorConfig {
@@ -14,7 +15,17 @@ export interface BluetoothAudioDevice {
   deviceDesc: string;
   enumerator: string;
   isBluetooth: boolean;
+  address?: string;
   isDefault: boolean;
+}
+
+export interface BluetoothPairedDevice {
+  name: string;
+  address: string;
+  connected: boolean;
+  authenticated: boolean;
+  remembered: boolean;
+  isAudio: boolean;
 }
 
 export interface BluetoothPriorityStatus extends BluetoothPriorityEntry {
@@ -30,6 +41,13 @@ export interface BluetoothLastSwitch {
   message?: string;
 }
 
+export interface BluetoothLastConnect {
+  at: number;
+  ok: boolean;
+  name: string;
+  message?: string;
+}
+
 export interface BluetoothSnapshot {
   supported: boolean;
   active: boolean;
@@ -37,9 +55,11 @@ export interface BluetoothSnapshot {
   enabled: boolean;
   priority: BluetoothPriorityStatus[];
   audioDevices: BluetoothAudioDevice[];
+  pairedDevices: BluetoothPairedDevice[];
   defaultDeviceId: string;
   matchedPriorityId: string | null;
   lastSwitch: BluetoothLastSwitch | null;
+  lastConnect: BluetoothLastConnect | null;
   error: string | null;
   updatedAt: number;
 }
