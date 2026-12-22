@@ -16,12 +16,8 @@ export type { BluetoothAudioDevice, BluetoothLastConnect, BluetoothLastSwitch, B
 const CONFIG_FILE = 'serchtube-bluetooth.json';
 const RUNTIME_DIR = '.serchtube-runtime';
 const MAX_PRIORITY_ENTRIES = 32;
-const RECONCILE_DEBOUNCE_MS = 200;
-const RETRY_COOLDOWN_MS = 12000;
+const RECONCILE_DEBOUNCE_MS = 250;
 const SET_DEFAULT_TIMEOUT_MS = 4500;
-const CONNECT_RETRY_MS = 10000;
-const CONNECT_SUCCESS_RETRY_MS = 6000;
-const CONNECT_TIMEOUT_MS = 25000;
 const MAX_STDOUT_BUFFER = 1024 * 1024;
 
 export function normalizeBluetoothKey(value: string): string {
@@ -535,8 +531,6 @@ while ($true) {
                 $script:lastPairedScan = -1000000
                 $script:lastRawKey = ''
                 $script:lastSignature = ''
-            } elseif ($cmd.cmd -eq 'connect') {
-                [SerchTubeAudioApi]::StartConnectBluetoothAudio([string]$cmd.address, [string]$cmd.requestId)
             }
         } catch {
             Write-Line '##ERR##' ([string]$_.Exception.Message)
@@ -545,9 +539,9 @@ while ($true) {
 
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($now -lt $nextPoll) { continue }
-    $nextPoll = $now + 1500
+    $nextPoll = $now + 2500
     try {
-            if (($now - $script:lastPairedScan) -ge 2000) {
+            if (($now - $script:lastPairedScan) -ge 15000) {
                 $script:lastPairedScan = $now
                 $script:pairedRaw = @([SerchTubeAudioApi]::ListPairedBluetoothDevices())
             }
@@ -628,28 +622,16 @@ interface PendingSet {
   timer: NodeJS.Timeout;
 }
 
-interface PendingConnect {
-  requestId: string;
-  key: string;
-  address: string;
-  name: string;
-  timer: NodeJS.Timeout;
-}
-
 export class BluetoothAudioMonitor {
   private readonly platform: NodeJS.Platform;
   private readonly configPath: string;
-  private readonly connectRetryMs: number;
-  private readonly connectTimeoutMs: number;
 
   private proc: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuffer = '';
   private started = false;
   private stopping = true;
   private restartTimer: NodeJS.Timeout | null = null;
-  private retryTimer: NodeJS.Timeout | null = null;
   private reconcileTimer: NodeJS.Timeout | null = null;
-  private connectTimer: NodeJS.Timeout | null = null;
   private restartDelay = 1000;
   private requestSequence = 0;
 
@@ -660,25 +642,19 @@ export class BluetoothAudioMonitor {
   private defaultDeviceId = '';
   private connectedSignature: string | null = null;
   private lastSwitch: BluetoothLastSwitch | null = null;
-  private lastConnect: BluetoothLastConnect | null = null;
   private lastError: string | null = null;
   private updatedAt = 0;
-  private lastAttemptAt = 0;
-  private lastAttemptId = '';
-  private lastAttemptOk = true;
+  /** Evita repetir el cambio automatico de salida sobre el mismo estado de conexion. */
+  private autoSwitchAttemptKey = '';
   private pendingSet = new Map<string, PendingSet>();
-  private pendingConnect: PendingConnect | null = null;
-  private connectAttempts = new Map<string, number>();
   private setQueue: Promise<void> = Promise.resolve();
   private stateWaiters = new Set<(snapshot: BluetoothSnapshot) => void>();
   private helperFiles = new Set<string>();
   private exitHookAttached = false;
 
-  constructor(options: { platform?: NodeJS.Platform; configFile?: string; connectRetryMs?: number; connectTimeoutMs?: number } = {}) {
+  constructor(options: { platform?: NodeJS.Platform; configFile?: string } = {}) {
     this.platform = options.platform ?? process.platform;
     this.configPath = path.resolve(options.configFile || path.join(process.cwd(), CONFIG_FILE));
-    this.connectRetryMs = Math.max(50, options.connectRetryMs ?? CONNECT_RETRY_MS);
-    this.connectTimeoutMs = Math.max(500, options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
   }
 
   private readonly onProcessExit = () => {
@@ -717,7 +693,6 @@ export class BluetoothAudioMonitor {
     }
     this.clearTimers();
     this.failPendingSet();
-    this.failPendingConnect(-1);
     this.killHelper();
     for (const file of Array.from(this.helperFiles)) this.removeHelperFile(file);
     for (const waiter of Array.from(this.stateWaiters)) waiter(this.getSnapshot());
@@ -725,13 +700,11 @@ export class BluetoothAudioMonitor {
   }
 
   private clearTimers() {
-    for (const timer of [this.restartTimer, this.retryTimer, this.reconcileTimer, this.connectTimer]) {
+    for (const timer of [this.restartTimer, this.reconcileTimer]) {
       if (timer) clearTimeout(timer);
     }
     this.restartTimer = null;
-    this.retryTimer = null;
     this.reconcileTimer = null;
-    this.connectTimer = null;
   }
 
   private killHelper() {
@@ -794,7 +767,7 @@ export class BluetoothAudioMonitor {
       this.stdoutBuffer = '';
       this.connectedSignature = null;
       this.pairedDevices = [];
-      this.connectAttempts.clear();
+      this.autoSwitchAttemptKey = '';
 
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => this.handleStdout(chunk));
@@ -815,7 +788,6 @@ export class BluetoothAudioMonitor {
         if (this.proc === child) {
           this.proc = null;
           this.failPendingSet();
-          this.failPendingConnect(-1);
         }
         this.removeHelperFile(scriptPath);
         if (this.stopping) return;
@@ -860,12 +832,6 @@ export class BluetoothAudioMonitor {
         } else if (line.startsWith('##RES##')) {
           const response = JSON.parse(line.slice(7));
           this.resolvePendingSet(String(response?.requestId || ''), Boolean(response?.ok), Number(response?.hr || 0));
-        } else if (line.startsWith('##CONNECT##')) {
-          const payload = line.slice(11);
-          const separator = payload.lastIndexOf('|');
-          if (separator > 0) {
-            this.resolvePendingConnect(payload.slice(0, separator), Number(payload.slice(separator + 1)));
-          }
         } else if (line.startsWith('##ERR##')) {
           this.lastError = line.slice(7).trim() || 'Error del monitor Bluetooth';
         }
@@ -986,12 +952,9 @@ export class BluetoothAudioMonitor {
     this.connectedSignature = signature;
 
     if (connectionChanged) {
-      this.connectAttempts.clear();
+      this.autoSwitchAttemptKey = '';
       this.scheduleReconcile(true);
-    } else if (!this.lastAttemptOk && this.lastAttemptId && this.lastAttemptId !== this.defaultDeviceId) {
-      this.scheduleRetry();
     }
-    this.scheduleAutoConnect(connectionChanged ? 80 : 300);
 
     for (const waiter of Array.from(this.stateWaiters)) waiter(this.getSnapshot());
     this.stateWaiters.clear();
@@ -1002,161 +965,8 @@ export class BluetoothAudioMonitor {
     this.reconcileTimer = setTimeout(() => {
       this.reconcileTimer = null;
       this.reconcile(force);
-    }, force ? 30 : RECONCILE_DEBOUNCE_MS);
+    }, force ? 40 : RECONCILE_DEBOUNCE_MS);
     this.reconcileTimer.unref?.();
-  }
-
-  private scheduleRetry() {
-    if (this.retryTimer || this.stopping || !this.config.enabled) return;
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null;
-      this.reconcile(false);
-    }, RETRY_COOLDOWN_MS + 250);
-    this.retryTimer.unref?.();
-  }
-
-  private clearRetry() {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
-  }
-
-  private scheduleAutoConnect(delayMs = 500) {
-    if (this.connectTimer) clearTimeout(this.connectTimer);
-    this.connectTimer = null;
-    if (
-      this.stopping ||
-      this.platform !== 'win32' ||
-      !this.config.enabled ||
-      this.config.priority.length === 0 ||
-      !this.proc ||
-      this.pendingConnect
-    ) return;
-    this.connectTimer = setTimeout(() => {
-      this.connectTimer = null;
-      this.attemptAutoConnect();
-    }, Math.max(30, delayMs));
-    this.connectTimer.unref?.();
-  }
-
-  private attemptAutoConnect() {
-    this.ensureConfig();
-    if (
-      this.stopping ||
-      this.platform !== 'win32' ||
-      !this.config.enabled ||
-      this.config.priority.length === 0 ||
-      !this.proc
-    ) return;
-    if (this.pendingConnect) {
-      // La respuesta de conexión (éxito, error o timeout) reprograma el siguiente intento.
-      return;
-    }
-
-    // Solo se intenta conectar un favorito que este POR ENCIMA de la salida
-    // activa. Si el #1 esta apagado, se rota al #2/#3 para no quedarse esperando.
-    const activeIndex = this.config.priority.findIndex(entry => Boolean(this.findDevice(entry)));
-    if (activeIndex === 0) {
-      // El favorito ya esta conectado y en uso: no hace falta despertar al monitor.
-      return;
-    }
-    const limit = activeIndex > 0 ? activeIndex : this.config.priority.length;
-    const now = Date.now();
-    let nextRetryAt = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < limit; index++) {
-      const entry = this.config.priority[index];
-      const address = this.resolveAddressForEntry(entry);
-      if (!address) continue;
-      const lastAttempt = this.connectAttempts.get(address) || 0;
-      if (now - lastAttempt < this.connectRetryMs) {
-        nextRetryAt = Math.min(nextRetryAt, lastAttempt + this.connectRetryMs);
-        continue;
-      }
-      this.connectAttempts.set(address, now);
-      const name = entry.name || this.findPairedByAddress(address)?.name || 'Dispositivo Bluetooth';
-      this.startAutoConnect(address, name);
-      return;
-    }
-    if (Number.isFinite(nextRetryAt)) {
-      this.scheduleAutoConnect(Math.max(100, nextRetryAt - now + 30));
-    }
-    // Si aún no hay direcciones Bluetooth resolubles, no crear un bucle: el próximo
-    // cambio de estado del ayudante (lista de emparejados) volverá a programar.
-  }
-
-  private startAutoConnect(address: string, name: string) {
-    const proc = this.proc;
-    if (!proc) return;
-    const requestId = `c-${Date.now().toString(36)}-${++this.requestSequence}`;
-    const timer = setTimeout(() => {
-      const pending = this.pendingConnect;
-      if (pending?.requestId === requestId) this.resolvePendingConnect(requestId, -2);
-    }, this.connectTimeoutMs);
-    timer.unref?.();
-    this.pendingConnect = { requestId, key: address, address, name, timer };
-    try {
-      proc.stdin.write(JSON.stringify({ cmd: 'connect', requestId, address }) + '\n', err => {
-        if (err) this.resolvePendingConnect(requestId, -1);
-      });
-    } catch {
-      this.resolvePendingConnect(requestId, -1);
-    }
-  }
-
-  private describeConnectError(hr: number): string {
-    if (hr === -2) return 'Windows tardo demasiado en responder al intentar conectar.';
-    if (hr === -3) return 'Ya hay otra conexion Bluetooth en curso.';
-    if (hr === -10) return 'No hay un adaptador Bluetooth disponible en esta PC.';
-    if (hr === -11) return 'La direccion Bluetooth guardada no es valida.';
-    if (hr === 1168 || hr === 0x490) return 'Windows ya no reconoce este dispositivo como emparejado. Vuelve a emparejarlo.';
-    if (hr === -2147024809 || hr === 0x80070057) return 'Windows no pudo iniciar la conexion: el dispositivo no esta disponible o ya no esta emparejado.';
-    if (hr === 87) return 'Windows no pudo iniciar la conexion A2DP (servicio de audio no disponible).';
-    return 'No se pudo conectar automaticamente; Windows devolvio el codigo ' + hr + '.';
-  }
-
-  private resolvePendingConnect(requestId: string, hr: number) {
-    const pending = this.pendingConnect;
-    if (!pending || pending.requestId !== requestId) return;
-    clearTimeout(pending.timer);
-    this.pendingConnect = null;
-    const ok = hr === 0;
-    this.lastConnect = {
-      at: Date.now(),
-      ok,
-      name: pending.name,
-      message: ok
-        ? 'Windows inicio la conexion; esperando la salida de audio.'
-        : this.describeConnectError(hr)
-    };
-    this.updatedAt = Date.now();
-    if (ok) {
-      // Si A2DP tarda unos segundos, se reintenta suavemente despues sin esperar el cooldown largo.
-      this.connectAttempts.set(pending.address, Date.now() - this.connectRetryMs + CONNECT_SUCCESS_RETRY_MS);
-    }
-    if (ok) {
-      const refreshTimer = setTimeout(() => {
-        if (!this.proc) return;
-        try { this.proc.stdin.write(JSON.stringify({ cmd: 'refresh' }) + '\n'); } catch {}
-      }, 350);
-      refreshTimer.unref?.();
-    }
-    this.scheduleAutoConnect(ok ? 500 : 300);
-  }
-
-  private failPendingConnect(hr: number) {
-    const pending = this.pendingConnect;
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this.pendingConnect = null;
-    if (this.stopping) return;
-    this.lastConnect = {
-      at: Date.now(),
-      ok: false,
-      name: pending.name,
-      message: hr === -1
-        ? 'El ayudante de Bluetooth se reinicio; se reintentara la conexion.'
-        : this.describeConnectError(hr)
-    };
-    this.updatedAt = Date.now();
   }
 
   private findDevice(entry: BluetoothPriorityEntry): BluetoothAudioDevice | null {
@@ -1198,19 +1008,18 @@ export class BluetoothAudioMonitor {
     if (!match) return;
     const { device } = match;
     if (this.defaultDeviceId === device.id) {
-      this.clearRetry();
+      this.autoSwitchAttemptKey = '';
       return;
     }
-    const now = Date.now();
-    if (!force && this.lastAttemptId === device.id) {
-      if (now - this.lastAttemptAt < 3000) return;
-      if (!this.lastAttemptOk && now - this.lastAttemptAt < RETRY_COOLDOWN_MS) return;
-    }
-    this.lastAttemptId = device.id;
-    this.lastAttemptAt = now;
+    // Un solo intento automatico por cada estado de conexion y dispositivo.
+    // Antes se reintentaba cada 3 s / 12 s, lo que peleaba con Windows o con el
+    // usuario y cortaba el audio una y otra vez en bucle.
+    const attemptKey = `${this.connectedSignature || ''}->${device.id}`;
+    if (force) this.autoSwitchAttemptKey = '';
+    if (this.autoSwitchAttemptKey === attemptKey) return;
+    this.autoSwitchAttemptKey = attemptKey;
 
     void this.switchDefault(device.id, device.name, true).then(res => {
-      this.lastAttemptOk = res.ok;
       this.lastSwitch = {
         at: Date.now(),
         ok: res.ok,
@@ -1224,14 +1033,12 @@ export class BluetoothAudioMonitor {
       if (res.ok) {
         this.defaultDeviceId = device.id;
         this.lastError = null;
-        this.clearRetry();
       } else {
         this.lastError = this.lastSwitch.message || null;
-        this.scheduleRetry();
       }
     }).catch(() => {
-      this.lastAttemptOk = false;
-      this.scheduleRetry();
+      this.lastError = 'No se pudo cambiar automaticamente la salida de audio.';
+      this.updatedAt = Date.now();
     });
   }
 
@@ -1377,32 +1184,19 @@ export class BluetoothAudioMonitor {
     if (!changed) return this.getSnapshot();
 
     this.persistConfig();
-    this.clearRetry();
-    this.lastAttemptId = '';
-    this.lastAttemptOk = true;
-    this.lastAttemptAt = 0;
-    this.connectAttempts.clear();
+    this.autoSwitchAttemptKey = '';
     this.connectedSignature = this.computeConnectedSignature();
     this.updatedAt = Date.now();
     if (this.config.enabled && this.config.priority.length > 0) this.ensureStarted();
     if (this.config.enabled) {
-      this.scheduleAutoConnect(120);
       this.reconcile(true);
-    } else if (this.connectTimer) {
-      clearTimeout(this.connectTimer);
-      this.connectTimer = null;
     }
     return this.getSnapshot();
   }
 
   public async refresh(timeoutMs = 2200): Promise<BluetoothSnapshot> {
     this.ensureConfig();
-    this.lastAttemptId = '';
-    this.lastAttemptOk = true;
-    this.lastAttemptAt = 0;
-    this.connectAttempts.clear();
     if (!this.proc) return this.getSnapshot();
-    this.scheduleAutoConnect(80);
 
     const stateArrived = new Promise<void>(resolve => {
       const waiter = (snapshot: BluetoothSnapshot) => {
@@ -1472,7 +1266,7 @@ export class BluetoothAudioMonitor {
       defaultDeviceId: this.defaultDeviceId,
       matchedPriorityId: matched?.device?.id || null,
       lastSwitch: this.lastSwitch ? { ...this.lastSwitch } : null,
-      lastConnect: this.lastConnect ? { ...this.lastConnect } : null,
+      lastConnect: null,
       error: this.lastError,
       updatedAt: this.updatedAt
     };

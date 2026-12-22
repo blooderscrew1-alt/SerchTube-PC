@@ -40,12 +40,6 @@ async function main() {
         sameEndpointSwitchOk = (await monitor.setDefaultNow(currentDefault.id)).ok;
       }
 
-      // Valida las funciones Bluetooth reales sin tocar ningun equipo emparejado.
-      (monitor as any).startAutoConnect('020000000000', 'Prueba sin emparejar');
-      for (let attempt = 0; attempt < 60; attempt++) {
-        if (!(monitor as any).pendingConnect) break;
-        await delay(100);
-      }
       snapshot = monitor.getSnapshot();
       console.log(JSON.stringify({
         supported: snapshot.supported,
@@ -54,7 +48,6 @@ async function main() {
         defaultDeviceId: snapshot.defaultDeviceId,
         sameEndpointSwitchOk,
         pairedDevices: snapshot.pairedDevices,
-        rejectedUnknownAddress: snapshot.lastConnect,
         audioDevices: snapshot.audioDevices.map(item => ({ name: item.name, enumerator: item.enumerator, isBluetooth: item.isBluetooth, isDefault: item.isDefault }))
       }, null, 2));
       if (!snapshot.supported || !snapshot.active || snapshot.error || snapshot.audioDevices.length === 0) {
@@ -62,9 +55,6 @@ async function main() {
       }
       if (sameEndpointSwitchOk === false) {
         throw new Error('Windows rechazo el cambio de salida de audio.');
-      }
-      if (!snapshot.lastConnect || snapshot.lastConnect.ok) {
-        throw new Error('La API Bluetooth no rechazo una direccion inexistente como se esperaba.');
       }
     } finally {
       monitor.stop();
@@ -105,12 +95,10 @@ async function main() {
   const boseAddress = 'A1B2C3D4E502';
   const jbl = device('render-jbl', 'JBL Flip', true, jblAddress);
   const bose = device('render-bose', 'Bose QC', true, boseAddress);
-  const devicesByAddress = new Map([[jblAddress, jbl], [boseAddress, bose]]);
-  const monitor = new BluetoothAudioMonitor({ platform: 'win32', configFile, connectRetryMs: 500, connectTimeoutMs: 1000 });
+  const monitor = new BluetoothAudioMonitor({ platform: 'win32', configFile });
   const internals = monitor as any;
   const commands: Array<{ cmd: string; deviceId?: string; address?: string; requestId?: string }> = [];
-  const connectCommands: Array<{ address: string; requestId: string }> = [];
-  const connectOutcomes = new Map<string, number>([[jblAddress, 1168], [boseAddress, 1168]]);
+  let simulateReject = false;
   let simulatedDevices: BluetoothAudioDevice[] = [wired];
   let simulatedDefault = wired.id;
   let sentSwitches = 0;
@@ -138,26 +126,18 @@ async function main() {
         queueMicrotask(() => {
           if (command.cmd === 'setDefault') {
             sentSwitches += 1;
-            const target = simulatedDevices.find(item => item.id === command.deviceId);
-            if (target) {
-              simulatedDefault = target.id;
-              internals.resolvePendingSet(String(command.requestId || ''), true, 0);
-              applyState();
-            } else {
+            if (simulateReject) {
               internals.resolvePendingSet(String(command.requestId || ''), false, -1);
-            }
-          } else if (command.cmd === 'connect') {
-            connectCommands.push({ address: String(command.address), requestId: String(command.requestId) });
-            const hr = connectOutcomes.get(String(command.address)) ?? 1168;
-            if (hr === 0) {
-              const activated = devicesByAddress.get(String(command.address));
-              if (activated && !simulatedDevices.some(item => item.id === activated.id)) {
-                simulatedDevices = [...simulatedDevices, activated];
-                simulatedDefault = wired.id;
+            } else {
+              const target = simulatedDevices.find(item => item.id === command.deviceId);
+              if (target) {
+                simulatedDefault = target.id;
+                internals.resolvePendingSet(String(command.requestId || ''), true, 0);
                 applyState();
+              } else {
+                internals.resolvePendingSet(String(command.requestId || ''), false, -1);
               }
             }
-            internals.resolvePendingConnect(String(command.requestId), hr);
           }
           callback?.(null);
         });
@@ -185,32 +165,69 @@ async function main() {
     });
     applyState();
 
-    // Sin ninguna salida Bluetooth activa, intenta conectar el #1 y luego el #2 si el #1 esta apagado.
-    await delay(760);
-    assert.ok(connectCommands.some(command => command.address === jblAddress), 'Debe intentar conectar el favorito #1');
-    assert.ok(connectCommands.some(command => command.address === boseAddress), 'Debe probar el favorito #2 si el #1 no responde');
-    assert.equal(simulatedDefault, wired.id, 'Un intento fallido no debe cambiar la salida');
-    console.log('OK  intenta conectar automaticamente el #1 y rota al #2');
+    // Sin salidas Bluetooth activas no se fuerza ninguna conexion ni se toca el audio.
+    await delay(450);
+    assert.equal(commands.length, 0, 'No debe enviar ordenes de conexion ni cambios sin un favorito conectado');
+    assert.equal(simulatedDefault, wired.id, 'La salida activa no debe cambiar');
+    console.log('OK  no intenta conectar ni interrumpe el audio si no hay favorito conectado');
 
-    // La bocina #2 esta encendida: Windows logra conectar A2DP y el audio debe pasar a ella.
-    connectOutcomes.set(boseAddress, 0);
-    for (let attempt = 0; attempt < 35 && simulatedDefault !== bose.id; attempt++) await delay(100);
+    // La bocina #2 se conecta por su cuenta: el audio pasa a ella una sola vez.
+    simulatedDevices = [wired, bose];
+    simulatedDefault = wired.id;
+    applyState();
+    await delay(160);
     assert.equal(simulatedDefault, bose.id);
     assert.equal(monitor.getSnapshot().matchedPriorityId, bose.id);
-    assert.equal(monitor.getSnapshot().lastConnect?.ok, true);
     assert.equal(monitor.getSnapshot().lastSwitch?.automatic, true);
     assert.equal(sentSwitches, 1);
-    console.log('OK  conexion A2DP automatica y transferencia de audio al favorito disponible');
+    console.log('OK  al conectarse un favorito, el audio se transfiere una vez');
 
-    // Al encenderse/conectarse el favorito #1, toma el control.
+    // Si Windows revierte la salida sin que cambie la conexion, no se pelea en bucle.
+    simulateReject = true;
+    simulatedDefault = wired.id;
+    for (let i = 0; i < 4; i++) {
+      applyState();
+      await delay(80);
+    }
+    assert.equal(sentSwitches, 1, 'No debe repetir el cambio de salida sobre el mismo estado de conexion');
+    assert.equal(simulatedDefault, wired.id);
+    simulateReject = false;
+    simulatedDefault = bose.id;
+    applyState();
+    await delay(80);
+    console.log('OK  no repite cambios de salida ni corta el audio en bucle');
+
+    // Al conectarse el favorito #1, toma el control una vez.
     simulatedDevices = [wired, bose, jbl];
     simulatedDefault = bose.id;
     applyState();
-    await delay(140);
+    await delay(160);
     assert.equal(simulatedDefault, jbl.id);
     assert.equal(sentSwitches, 2);
     assert.equal(monitor.getSnapshot().matchedPriorityId, jbl.id);
     console.log('OK  al conectar el favorito #1, se transfiere el audio');
+
+    // Un cambio automatico rechazado no se reintenta en bucle.
+    simulatedDevices = [wired, bose];
+    simulatedDefault = wired.id;
+    simulateReject = true;
+    applyState();
+    await delay(400);
+    assert.equal(sentSwitches, 3, 'Solo un intento automatico por cambio de conexion');
+    assert.equal(simulatedDefault, wired.id);
+    assert.equal(monitor.getSnapshot().lastSwitch?.ok, false);
+    simulateReject = false;
+    for (let i = 0; i < 3; i++) {
+      applyState();
+      await delay(80);
+    }
+    assert.equal(sentSwitches, 3, 'Un fallo automatico no debe generar reintentos infinitos');
+    simulatedDevices = [wired, bose, jbl];
+    simulatedDefault = bose.id;
+    applyState();
+    await delay(160);
+    assert.equal(simulatedDefault, jbl.id);
+    console.log('OK  un cambio automatico fallido no genera reintentos en bucle');
 
     // Una eleccion manual se respeta mientras no cambie la conexion.
     const manual = await monitor.setDefaultNow(bose.id);
@@ -226,7 +243,7 @@ async function main() {
     simulatedDevices = [wired, bose];
     simulatedDefault = wired.id;
     applyState();
-    await delay(120);
+    await delay(160);
     assert.equal(simulatedDefault, bose.id);
     console.log('OK  eleccion manual y relevo al apagarse el favorito');
 
@@ -240,19 +257,20 @@ async function main() {
         { id: bose.id, name: bose.name, address: bose.address }
       ]
     });
-    await delay(120);
+    await delay(160);
     assert.equal(simulatedDefault, bose.id);
 
-    // El estado desactivado guarda la lista, pero no conecta ni cambia el audio.
+    // El estado desactivado guarda la lista, pero no cambia el audio.
     simulatedDefault = wired.id;
     applyState();
     monitor.updateConfig({ enabled: false });
-    const connectCountWhenDisabled = connectCommands.length;
-    await delay(700);
+    const switchesWhenDisabled = sentSwitches;
+    await delay(500);
     assert.equal(simulatedDefault, wired.id);
-    assert.equal(connectCommands.length, connectCountWhenDisabled, 'Desactivado no debe seguir intentando conexiones');
+    assert.equal(sentSwitches, switchesWhenDisabled, 'Desactivado no debe cambiar la salida');
     assert.equal(monitor.getSnapshot().enabled, false);
     assert.equal(monitor.getConfig().priority.length, 2);
+    assert.equal(commands.some(command => command.cmd === 'connect'), false, 'Nunca debe enviar ordenes de conexion Bluetooth');
 
     // Validacion de entradas y persistencia atomica.
     assert.throws(() => monitor.updateConfig({ enabled: 'si' as any }), TypeError);

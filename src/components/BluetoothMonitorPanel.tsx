@@ -214,8 +214,8 @@ const BluetoothMonitorPanel: React.FC = () => {
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
           {snapshot.enabled
-            ? 'Al encenderse un dispositivo de la lista, Windows lo conecta y el audio se transfiere al primero disponible. Si se apaga, pasa automaticamente al siguiente.'
-            : 'El monitor sigue detectando dispositivos, pero no conecta ni cambia la salida de audio.'}
+            ? 'Cuando un dispositivo de la lista se conecta o cambia la conexion, el audio pasa automaticamente al primero disponible. SerchTube no fuerza conexiones ni reintenta con dispositivos apagados, para no interrumpir el audio.'
+            : 'El monitor solo muestra los dispositivos; no conecta ni cambia la salida de audio.'}
         </p>
       </div>
 

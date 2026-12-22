@@ -291,23 +291,22 @@ la jerarquia; el numero **1** es el favorito y los botones de flecha cambian el
 orden. La lista se guarda en `serchtube-bluetooth.json` (ignorado por Git) y se
 mantiene por PC.
 
-- Con **Conexion y cambio automatico** activo, SerchTube intenta conectar por A2DP
-el favorito que aun no tiene salida activa, espera a que Windows publique el
-endpoint de audio y transfiere la salida. Si el favorito esta apagado, rota a los
-siguientes de la lista; al encenderse, vuelve a probar el de mayor prioridad. Si
-el favorito en uso se apaga, pasa automaticamente al siguiente conectado. Una
-eleccion manual hecha desde **Usar** se respeta hasta que vuelva a cambiar la
-conexion.
-- Para reconectar, la bocina debe estar previamente emparejada con Windows. La
-direccion Bluetooth se guarda junto al endpoint; si la lista viene de una version
-anterior, se resuelve por nombre desde los dispositivos emparejados.
+- Con **Conexion y cambio automatico** activo, cuando un dispositivo de la lista
+se conecta (o cambia la conexion) SerchTube transfiere la salida al primero
+disponible. Si el favorito en uso se apaga, pasa automaticamente al siguiente
+conectado. Una eleccion manual hecha desde **Usar** se respeta hasta que vuelva a
+cambiar la conexion.
+- SerchTube **no intenta encender ni conectar** dispositivos Bluetooth apagados o
+desconectados, y no reintenta cambios de salida que Windows rechace. Antes lo
+hacia cada pocos segundos (activando/desactivando servicios A2DP), lo que hacia
+cortar y reanudar el audio en bucle. Ahora se hace como maximo un cambio
+automatico por cada cambio real de conexion, para no interrumpir la musica.
 - Solo se consideran salidas de audio Bluetooth; los altavoces USB/HDMI no se
 mezclan con la prioridad. El monitor no cambia el volumen.
 - Las rutas `/api/bluetooth/*` solo aceptan conexiones locales de la PC. El
 ayudante de PowerShell se inicia de forma perezosa y espera por evento a la
-proxima orden o sondeo (cada 1.5 s; sin sondeos cuando el favorito ya esta en uso).
-Los intentos de conexion corren en un hilo aparte para no bloquear el audio ni la
-interfaz.
+proxima orden o sondeo (cada 2.5 s; la lista de emparejados se actualiza cada
+15 s), para reducir el trabajo en segundo plano.
 - Pruebas: `npm run prueba-bluetooth` (logica, persistencia y jerarquia simulada)
   y `npm run prueba-bluetooth -- --real` (ayudante real de Windows; comprueba la
   salida activa sin cambiar el audio del equipo).
