@@ -783,7 +783,7 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
     });
   };
 
-  const handleFallbackToCertifiedLoop = () => {
+  const handleFallbackToCertifiedLoop = useCallback(() => {
     const certifiedId = 'MV_3Dpw-BRY';
     const currentSlot = (effectiveSlot || 'afternoon') as 'morning' | 'afternoon' | 'night' | 'late_night';
     onUpdateConfig({
@@ -796,7 +796,7 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
       },
       customVideoUrl: certifiedId
     });
-  };
+  }, [effectiveSlot, onUpdateConfig]);
 
   const showClock = config.showClock !== false;
   const showMusicBar = config.showMusicBar !== false;

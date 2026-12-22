@@ -469,6 +469,9 @@ export default function App() {
   // Keep track of last known track and exact playback second for resume
   const lastKnownTrackRef = useRef<Track | null>(playerState.currentTrack);
   const lastKnownTimeRef = useRef<number>(0);
+  const lastFullBroadcastTrackIdRef = useRef<string | null | undefined>(undefined);
+  const lastFullBroadcastQueueRef = useRef<Track[] | null>(null);
+  const lastFullBroadcastIndexRef = useRef<number | null>(null);
   const handleEnqueueTracksRef = useRef<(tracks: Track | Track[], positionMode?: 'next' | 'end') => void>(() => {});
   const handleEnqueueQueryRef = useRef<(query: string, positionMode?: 'next' | 'end') => void>(async () => {});
 
@@ -2121,6 +2124,16 @@ export default function App() {
 
     return () => {
       if (screensaverTimerRef.current) clearTimeout(screensaverTimerRef.current);
+      if (activeListeningTimerRef.current) clearTimeout(activeListeningTimerRef.current);
+      if (pendingGreetingTimerRef.current) clearTimeout(pendingGreetingTimerRef.current);
+      cancelDelayedMicCountdown();
+      try {
+        speechService.clearCallbacks();
+        speechService.stopListening();
+        speechService.cancelOngoingSpeech();
+      } catch (_) {}
+      try { chromeService.suspend(); } catch (_) {}
+      try { AudioEngine.getInstance().stopDucking(); } catch (_) {}
     };
   }, []);
 
@@ -2148,7 +2161,20 @@ export default function App() {
 
     // Broadcast state changes and upcoming 20 songs queue to satellite nodes if master
     if (nodeRole === 'master') {
-      NodeSyncService.getInstance().broadcastMasterState(playerState, getUpcomingQueue());
+      const trackId = playerState.currentTrack?.id || null;
+      const queueOrTrackChanged =
+        lastFullBroadcastTrackIdRef.current !== trackId ||
+        lastFullBroadcastQueueRef.current !== playlistQueue ||
+        lastFullBroadcastIndexRef.current !== playlistIndex;
+      lastFullBroadcastTrackIdRef.current = trackId;
+      lastFullBroadcastQueueRef.current = playlistQueue;
+      lastFullBroadcastIndexRef.current = playlistIndex;
+      if (queueOrTrackChanged) {
+        NodeSyncService.getInstance().broadcastMasterState(playerState, getUpcomingQueue());
+      } else {
+        // Volumen, mute o play/pausa: paquete ligero sin reserializar 200 pistas.
+        NodeSyncService.getInstance().broadcastPlaybackProgress(playerState);
+      }
     }
   }, [playerState.isPlaying, playerState.currentTrack?.id, playerState.volume, playerState.isMuted, playlistQueue, playlistIndex, getUpcomingQueue]);
 

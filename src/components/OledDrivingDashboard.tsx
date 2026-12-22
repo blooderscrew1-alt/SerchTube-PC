@@ -325,14 +325,35 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
   const [isEditingBottomBar, setIsEditingBottomBar] = useState<boolean>(false);
   const [activeDragItem, setActiveDragItem] = useState<BottomBarElementId | null>(null);
   const [activeResizeItem, setActiveResizeItem] = useState<BottomBarElementId | null>(null);
+  const bottomBarLayoutRef = useRef(bottomBarLayout);
+  bottomBarLayoutRef.current = bottomBarLayout;
+  const bottomBarSaveTimerRef = useRef<any>(null);
+
+  // Persistir una sola vez tras el último cambio (no en cada mousemove/touchmove).
+  useEffect(() => {
+    if (bottomBarSaveTimerRef.current) clearTimeout(bottomBarSaveTimerRef.current);
+    bottomBarSaveTimerRef.current = setTimeout(() => {
+      bottomBarSaveTimerRef.current = null;
+      try {
+        localStorage.setItem('serchtube_bottom_bar_layout_v2', JSON.stringify(bottomBarLayoutRef.current));
+      } catch (err) {
+        console.warn('Failed to save bottom bar layout', err);
+      }
+    }, 220);
+  }, [bottomBarLayout]);
+
+  useEffect(() => () => {
+    if (bottomBarSaveTimerRef.current) {
+      clearTimeout(bottomBarSaveTimerRef.current);
+      bottomBarSaveTimerRef.current = null;
+      try {
+        localStorage.setItem('serchtube_bottom_bar_layout_v2', JSON.stringify(bottomBarLayoutRef.current));
+      } catch (_) {}
+    }
+  }, []);
 
   const saveBottomBarLayout = (newLayout: BottomBarLayoutConfig) => {
     setBottomBarLayout(newLayout);
-    try {
-      localStorage.setItem('serchtube_bottom_bar_layout_v2', JSON.stringify(newLayout));
-    } catch (e) {
-      console.warn('Failed to save bottom bar layout', e);
-    }
   };
 
   const handleUpdateItemLayout = (id: BottomBarElementId, updates: Partial<BottomBarItemConfig>) => {
@@ -346,11 +367,6 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
           [id]: updatedItem
         }
       };
-      try {
-        localStorage.setItem('serchtube_bottom_bar_layout_v2', JSON.stringify(newLayout));
-      } catch (err) {
-        console.warn(err);
-      }
       return newLayout;
     });
   };
@@ -497,13 +513,15 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
 
   // Clock for nav bar
   React.useEffect(() => {
+    let timer: any = null;
     const updateTime = () => {
       const now = new Date();
       setCurrentTimeStr(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      // El reloj solo muestra horas y minutos: despertar justo al cambiar de minuto.
+      timer = setTimeout(updateTime, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 40);
     };
     updateTime();
-    const timer = setInterval(updateTime, 1000);
-    return () => clearInterval(timer);
+    return () => clearTimeout(timer);
   }, []);
 
   const performSearch = async (term: string) => {

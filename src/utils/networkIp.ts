@@ -155,7 +155,22 @@ async function getPublicIpFallback(): Promise<string | null> {
 /**
  * Main function: detects real device IP and returns candidates
  */
-export async function detectRealDeviceIp(): Promise<DeviceIpDetectionResult> {
+let sharedIpDetectionPromise: Promise<DeviceIpDetectionResult> | null = null;
+let sharedIpDetectionAt = 0;
+
+export function detectRealDeviceIp(): Promise<DeviceIpDetectionResult> {
+  const now = Date.now();
+  if (!sharedIpDetectionPromise || now - sharedIpDetectionAt > 5 * 60 * 1000) {
+    sharedIpDetectionAt = now;
+    sharedIpDetectionPromise = detectRealDeviceIpUncached().catch(error => {
+      sharedIpDetectionPromise = null;
+      throw error;
+    });
+  }
+  return sharedIpDetectionPromise;
+}
+
+async function detectRealDeviceIpUncached(): Promise<DeviceIpDetectionResult> {
   const candidatesMap = new Map<string, DetectedIpCandidate>();
 
   // 1. Check current hostname if it is a real IPv4 address

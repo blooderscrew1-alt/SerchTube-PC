@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { SystemStatus, WaveStyle, OrbStyle, Track } from '../types';
 import { renderWaveStyle } from '../utils/waveRenderers';
 import { OrbRenderer } from './OrbRenderers';
@@ -369,6 +369,8 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
   const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
   const [showWheelTooltip, setShowWheelTooltip] = useState<boolean>(false);
   const tooltipTimeoutRef = useRef<number | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const dragPendingScaleRef = useRef<number | null>(null);
 
   // Close hover toolbar and tooltips when mouse becomes idle
   useEffect(() => {
@@ -384,15 +386,19 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     };
   }, [isDraggingResize]);
 
-  const updateScale = useCallback((newScale: number) => {
-    const clamped = Math.round(Math.max(0.4, Math.min(2.8, newScale)) * 100) / 100;
-    setScale(clamped);
+  const commitScale = useCallback((clamped: number) => {
     try {
       localStorage.setItem('serchtube_reactive_orb_scale', clamped.toString());
     } catch (_) {}
     if (onUpdateOrbScale) {
       onUpdateOrbScale(clamped);
     }
+  }, [onUpdateOrbScale]);
+
+  const updateScale = useCallback((newScale: number) => {
+    const clamped = Math.round(Math.max(0.4, Math.min(2.8, newScale)) * 100) / 100;
+    setScale(clamped);
+    commitScale(clamped);
 
     // Trigger visual tooltip
     setShowWheelTooltip(true);
@@ -402,7 +408,26 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     tooltipTimeoutRef.current = window.setTimeout(() => {
       setShowWheelTooltip(false);
     }, 1600);
-  }, [onUpdateOrbScale]);
+  }, [commitScale]);
+
+  // Durante el arrastre se actualiza el canvas como máximo una vez por frame;
+  // localStorage y el estado global se confirman una sola vez al soltar.
+  const previewScaleDuringDrag = useCallback((newScale: number) => {
+    dragPendingScaleRef.current = Math.round(Math.max(0.4, Math.min(2.8, newScale)) * 100) / 100;
+    if (dragRafRef.current !== null) return;
+    dragRafRef.current = window.requestAnimationFrame(() => {
+      dragRafRef.current = null;
+      if (dragPendingScaleRef.current !== null) {
+        setScale(dragPendingScaleRef.current);
+        setShowWheelTooltip(true);
+      }
+    });
+  }, []);
+
+  useEffect(() => () => {
+    if (dragRafRef.current !== null) window.cancelAnimationFrame(dragRafRef.current);
+    if (tooltipTimeoutRef.current !== null) window.clearTimeout(tooltipTimeoutRef.current);
+  }, []);
 
   // Handle Mouse Wheel Zooming over Orb
   const handleOrbWheel = useCallback((e: React.WheelEvent) => {
@@ -447,7 +472,7 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
       const curDist = Math.hypot(curX - dragCenterRef.current.cx, curY - dragCenterRef.current.cy);
       const ratio = curDist / dragCenterRef.current.initialDist;
       const nextScale = dragCenterRef.current.initialScale * ratio;
-      updateScale(nextScale);
+      previewScaleDuringDrag(nextScale);
     };
 
     const handleEnd = () => {
@@ -456,6 +481,13 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
       window.removeEventListener('mouseup', handleEnd);
       window.removeEventListener('touchmove', handleMove);
       window.removeEventListener('touchend', handleEnd);
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const pendingScale = dragPendingScaleRef.current;
+      dragPendingScaleRef.current = null;
+      if (pendingScale !== null) updateScale(pendingScale);
     };
 
     window.addEventListener('mousemove', handleMove);
@@ -549,7 +581,7 @@ export const ReactiveOrb: React.FC<ReactiveOrbProps> = React.memo(({
     }
   };
 
-  const colors = getColorScheme();
+  const colors = useMemo(() => getColorScheme(), [status, isPlaying]);
   const isPlayingRef = useRef(isPlaying);
   const volumeRef = useRef(volume);
   const statusRef = useRef(status);

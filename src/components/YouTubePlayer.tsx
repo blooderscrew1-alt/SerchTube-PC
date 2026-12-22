@@ -114,6 +114,20 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
   const lastAppliedQualityRef = useRef<VideoQuality>(playerState.playbackQuality || 'auto');
   const lastAppliedSpeedRef = useRef<number>(playerState.playbackSpeed || 1.0);
   const timeUpdateInterval = useRef<any>(null);
+  const kickstartTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
+  const clearKickstartTimers = () => {
+    kickstartTimersRef.current.forEach(timer => clearTimeout(timer));
+    kickstartTimersRef.current = [];
+  };
+
+  const scheduleKickstartStep = (callback: () => void, delayMs: number) => {
+    const timer = setTimeout(() => {
+      kickstartTimersRef.current = kickstartTimersRef.current.filter(item => item !== timer);
+      callback();
+    }, delayMs);
+    kickstartTimersRef.current.push(timer);
+  };
 
   // UI Feedback States (only for ephemeral user notifications)
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -191,6 +205,8 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
     const player = playerInstance || playerRef.current;
     if (!player || !isPlayerReadyRef.current) return;
     if (!isPlayingIntentRef.current && !latestPropsRef.current.playerState.isPlaying) return;
+    clearKickstartTimers();
+    const targetVideoId = lastVideoIdRef.current;
 
     try {
       player.playVideo?.();
@@ -198,14 +214,16 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
 
     // Watchdog de 250ms: si el reproductor sigue en pausa o cued por restricción de autoplay,
     // arrancar silenciado y restaurar el volumen de inmediato
-    setTimeout(() => {
+    scheduleKickstartStep(() => {
+      if (targetVideoId !== lastVideoIdRef.current) return;
       try {
         if (!isPlayingIntentRef.current && !latestPropsRef.current.playerState.isPlaying) return;
         const st = player.getPlayerState?.();
         if (st !== 1 && st !== 3) {
           player.mute?.();
           player.playVideo?.();
-          setTimeout(() => {
+          scheduleKickstartStep(() => {
+            if (targetVideoId !== lastVideoIdRef.current) return;
             try {
               if (!latestPropsRef.current.playerState?.isMuted) {
                 player.unMute?.();
@@ -426,13 +444,14 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
       // Si YouTube aún no ha cargado los niveles de calidad del búfer
       if (!niveles || niveles.length === 0) {
         if (comprobaciones >= 10) {
-          // Si tras ~3.5s sigue sin lista y está sonando, verificar calidad observada
+          // Tras ~3.5s sin lista, comprobar una vez la calidad observada y dejar de
+          // sondear: antes este intervalo seguía vivo durante toda la canción.
+          cancelado = true;
+          clearInterval(interval);
           try {
             const observada = player.getPlaybackQuality?.();
             if (observada && isQualityBelow480p(observada)) {
               console.warn('[YouTube Player] 📉 Calidad observada < 480p sin opciones HD:', observada);
-              cancelado = true;
-              clearInterval(interval);
               try { player.pauseVideo?.(); } catch (_) {}
               triggerAlternativeRecovery('low_quality');
             }
@@ -572,7 +591,11 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
               try {
                 event.target.unMute?.();
                 const rawVol = Math.min(100, Math.max(0, Math.round((latestPropsRef.current.playerState.volume / 15) * 100)));
-                event.target.setVolume?.(rawVol);
+                const duckingVol = AudioEngine.getInstance().getDuckingVolume();
+                const effectiveVol = latestPropsRef.current.isDucked
+                  ? Math.round(rawVol * (duckingVol / 100))
+                  : rawVol;
+                event.target.setVolume?.(effectiveVol);
               } catch (_) {}
             }
 
@@ -696,27 +719,42 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
 
   // Load YouTube Iframe API once on mount
   useEffect(() => {
-    if (window.YT && window.YT.Player) {
-      isApiReadyRef.current = true;
-      initPlayer();
-      return;
-    }
-
-    const tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    const firstScriptTag = document.getElementsByTagName('script')[0];
-    firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-
-    window.onYouTubeIframeAPIReady = () => {
+    let ownedApiReadyCallback = false;
+    const markApiReady = () => {
       isApiReadyRef.current = true;
       initPlayer();
     };
+    if (window.YT && window.YT.Player) {
+      isApiReadyRef.current = true;
+      initPlayer();
+    } else {
+      const existingApiScript = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+      if (!existingApiScript) {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
+      }
+      window.onYouTubeIframeAPIReady = markApiReady;
+      ownedApiReadyCallback = true;
+    }
 
     return () => {
       if (timeUpdateInterval.current) {
         clearInterval(timeUpdateInterval.current);
         timeUpdateInterval.current = null;
       }
+      clearKickstartTimers();
+      if (stallWatchdogRef.current) {
+        clearTimeout(stallWatchdogRef.current);
+        stallWatchdogRef.current = null;
+      }
+      if (ownedApiReadyCallback && window.onYouTubeIframeAPIReady === markApiReady) {
+        window.onYouTubeIframeAPIReady = undefined;
+      }
+      try { playerRef.current?.destroy?.(); } catch (_) {}
+      playerRef.current = null;
+      isPlayerReadyRef.current = false;
     };
   }, [initPlayer]);
 
@@ -733,6 +771,7 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
     }
 
     timeUpdateInterval.current = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       if (playerRef.current && isPlayerReadyRef.current && typeof playerRef.current.getCurrentTime === 'function') {
         try {
           const pState = playerRef.current.getPlayerState?.();
@@ -1126,25 +1165,7 @@ const YouTubePlayerComponent: React.FC<YouTubePlayerProps> = ({
   );
 };
 
-// React.memo with custom comparison: completely skips re-renders on high-frequency currentTime/duration ticks!
-export const YouTubePlayer = React.memo<YouTubePlayerProps>(
-  YouTubePlayerComponent,
-  (prev, next) => {
-    return (
-      prev.track?.id === next.track?.id &&
-      prev.playerState.isPlaying === next.playerState.isPlaying &&
-      prev.playerState.volume === next.playerState.volume &&
-      prev.playerState.isMuted === next.playerState.isMuted &&
-      prev.playerState.playbackQuality === next.playerState.playbackQuality &&
-      prev.playerState.playbackSpeed === next.playerState.playbackSpeed &&
-      prev.isDucked === next.isDucked &&
-      prev.opacity === next.opacity &&
-      prev.isFullscreen === next.isFullscreen &&
-      prev.systemStatus === next.systemStatus &&
-      prev.autoVolumeConfig?.enabled === next.autoVolumeConfig?.enabled &&
-      prev.autoVolumeConfig?.targetVolume === next.autoVolumeConfig?.targetVolume &&
-      prev.autoVolumeConfig?.delaySeconds === next.autoVolumeConfig?.delaySeconds &&
-      prev.autoVolumeConfig?.smoothFade === next.autoVolumeConfig?.smoothFade
-    );
-  }
-);
+// Memo superficial normal: el comparador anterior ignoraba callbacks (onStateChange,
+// onTrackEnded, etc.) y podía dejar al reproductor usando props viejas al cambiar
+// repeat/non-stop/cola. Es preferible un render barato de más a perder esos cambios.
+export const YouTubePlayer = React.memo(YouTubePlayerComponent);

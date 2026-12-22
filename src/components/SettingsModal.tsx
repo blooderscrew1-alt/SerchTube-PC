@@ -737,7 +737,10 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   // Ajustes está abierto para que un audio-capture / language-not-supported
   // se vea aquí en vez de quedar sólo en la consola del navegador.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !autoShutdownConfig.enabled) {
+      if (isOpen) setShutdownCountdown('');
+      return;
+    }
     const refresh = () => {
       const next = SpeechService.getInstance().getRecognitionDiagnostics();
       setSpeechDiagnostics(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -775,7 +778,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isOpen, autoShutdownConfig.targetTime, autoShutdownConfig.daysOfWeek]);
+  }, [isOpen, autoShutdownConfig.enabled, autoShutdownConfig.targetTime, autoShutdownConfig.daysOfWeek]);
 
   useEffect(() => {
     if (!isOpen) return;

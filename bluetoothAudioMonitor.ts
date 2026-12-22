@@ -1028,7 +1028,8 @@ export class BluetoothAudioMonitor {
       this.platform !== 'win32' ||
       !this.config.enabled ||
       this.config.priority.length === 0 ||
-      !this.proc
+      !this.proc ||
+      this.pendingConnect
     ) return;
     this.connectTimer = setTimeout(() => {
       this.connectTimer = null;
@@ -1047,7 +1048,7 @@ export class BluetoothAudioMonitor {
       !this.proc
     ) return;
     if (this.pendingConnect) {
-      this.scheduleAutoConnect(1200);
+      // La respuesta de conexión (éxito, error o timeout) reprograma el siguiente intento.
       return;
     }
 
@@ -1075,8 +1076,11 @@ export class BluetoothAudioMonitor {
       this.startAutoConnect(address, name);
       return;
     }
-    const waitMs = Number.isFinite(nextRetryAt) ? Math.max(100, nextRetryAt - now + 30) : 2500;
-    this.scheduleAutoConnect(waitMs);
+    if (Number.isFinite(nextRetryAt)) {
+      this.scheduleAutoConnect(Math.max(100, nextRetryAt - now + 30));
+    }
+    // Si aún no hay direcciones Bluetooth resolubles, no crear un bucle: el próximo
+    // cambio de estado del ayudante (lista de emparejados) volverá a programar.
   }
 
   private startAutoConnect(address: string, name: string) {

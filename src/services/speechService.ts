@@ -406,6 +406,8 @@ export class SpeechService {
   private micRetryTimer: any = null;
   private micRetryAttempts = 0;
   private deviceChangeListenerAttached = false;
+  /** Hay una escucha solicitada activamente; stopListening() la desactiva y frena reintentos. */
+  private listeningRequested = false;
 
   /** Último error real de reconocimiento, para mostrarlo en la interfaz. */
   private lastRecognitionError = '';
@@ -415,6 +417,8 @@ export class SpeechService {
   private languageFallbacksTried = new Set<string>();
   /** Evita varios reinicios simultáneos cuando el navegador corta la sesión. */
   private recognitionRestartTimer: any = null;
+  private recognitionVerifyTimer: any = null;
+  private processingRestartTimer: any = null;
   private recognitionErrorStreak = 0;
   /** Errores de permiso/servicio: reintentar solo empeora y tapa el mensaje. */
   private autoRestartBlocked = false;
@@ -745,6 +749,10 @@ export class SpeechService {
             this.onStatusChangeCallback?.('error');
             return;
           }
+          if (!this.listeningRequested) {
+            this.onStatusChangeCallback?.('idle');
+            return;
+          }
           if (
             (this.config.continuousListening || this.config.wakeWordEnabled === true) &&
             !this.isProcessingCommand &&
@@ -764,6 +772,8 @@ export class SpeechService {
   private micPermissionGranted = false;
 
   public cancelOngoingSpeech() {
+    // Invalida cualquier síntesis pendiente de esta locución para que no suene después.
+    this.ttsSeq++;
     this.isSynthesizing = false;
     this.browserUtteranceActive = false;
     this.ttsGuardUntil = 0;
@@ -844,6 +854,10 @@ export class SpeechService {
 
   public setProcessingCommand(processing: boolean) {
     this.isProcessingCommand = processing;
+    if (this.processingRestartTimer) {
+      clearTimeout(this.processingRestartTimer);
+      this.processingRestartTimer = null;
+    }
     if (processing) {
       this.resetSession();
     } else {
@@ -852,8 +866,9 @@ export class SpeechService {
         !this.isListening &&
         !this.config.satelliteMicOnly
       ) {
-        setTimeout(() => {
-          if (!this.isListening && !this.isProcessingCommand) {
+        this.processingRestartTimer = setTimeout(() => {
+          this.processingRestartTimer = null;
+          if (this.listeningRequested && !this.isListening && !this.isProcessingCommand) {
             this.startListening(true);
           }
         }, 200);
@@ -923,6 +938,12 @@ export class SpeechService {
   ) {
     this.onTranscriptCallback = onTranscript;
     this.onStatusChangeCallback = onStatusChange;
+  }
+
+  /** Suelta las referencias a la interfaz cuando App se desmonta (modo reposo). */
+  public clearCallbacks() {
+    this.onTranscriptCallback = undefined;
+    this.onStatusChangeCallback = undefined;
   }
 
   public getLastRecognitionError(): string {
@@ -1009,7 +1030,7 @@ export class SpeechService {
    * "escuchando" sin capturar nada y ocultar el error real.
    */
   private scheduleRecognitionRestart(customDelayMs?: number) {
-    if (this.recognitionRestartTimer || this.autoRestartBlocked) return;
+    if (this.recognitionRestartTimer || this.autoRestartBlocked || !this.listeningRequested) return;
     if (!this.config.continuousListening && this.config.wakeWordEnabled !== true) return;
     if (this.isProcessingCommand || this.config.satelliteMicOnly) return;
 
@@ -1017,6 +1038,7 @@ export class SpeechService {
     const backoff = Math.min(5000, base * Math.pow(2, Math.min(3, this.recognitionErrorStreak)));
     this.recognitionRestartTimer = setTimeout(() => {
       this.recognitionRestartTimer = null;
+      if (!this.listeningRequested) return;
       if (!this.config.continuousListening && this.config.wakeWordEnabled !== true) return;
       if (this.isListening || this.isProcessingCommand || this.config.satelliteMicOnly) return;
       this.startListening(true);
@@ -1041,7 +1063,7 @@ export class SpeechService {
    * cuando los dispositivos de audio tardan en aparecer).
    */
   private scheduleMicRetry() {
-    if (this.micRetryTimer || this.autoRestartBlocked) return;
+    if (this.micRetryTimer || this.autoRestartBlocked || !this.listeningRequested) return;
     this.micRetryAttempts++;
     if (this.micRetryAttempts > 100) {
       console.warn('[SpeechService] ⚠️ Watchdog de micrófono agotado (5 min). Usa devicechange o reinicia la escucha.');
@@ -1050,6 +1072,7 @@ export class SpeechService {
     this.micRetryTimer = setTimeout(() => {
       this.micRetryTimer = null;
       if (
+        !this.listeningRequested ||
         (!this.config.continuousListening && this.config.wakeWordEnabled !== true) ||
         this.isListening || this.isProcessingCommand || this.config.satelliteMicOnly
       ) return;
@@ -1070,6 +1093,7 @@ export class SpeechService {
       console.log('[SpeechService] 🔌 Cambio en dispositivos de audio detectado');
       this.micPermissionGranted = false;
       if (
+        this.listeningRequested &&
         (this.config.continuousListening || this.config.wakeWordEnabled === true) &&
         !this.isListening && !this.isProcessingCommand && !this.config.satelliteMicOnly
       ) {
@@ -1082,6 +1106,7 @@ export class SpeechService {
   public startListening(internal = false) {
     if (this.config.satelliteMicOnly) return;
     if (!internal) {
+      this.listeningRequested = true;
       this.autoRestartBlocked = false;
       this.micRetryAttempts = 0;
       // Un intento manual vuelve a probar la configuración normal.
@@ -1179,9 +1204,14 @@ export class SpeechService {
     // Verificación post-arranque: si en 4 s no hay sesión activa, programar reintento
     // (cubre el caso de arranque de la PC donde start() no dispara error visible).
     // También recrea el objeto si Chromium quedó en un estado inválido.
+    if (this.recognitionVerifyTimer) {
+      clearTimeout(this.recognitionVerifyTimer);
+      this.recognitionVerifyTimer = null;
+    }
     if (!this.micRetryTimer && this.micRetryAttempts === 0) {
-      setTimeout(() => {
-        if (this.config.satelliteMicOnly || this.isProcessingCommand) return;
+      this.recognitionVerifyTimer = setTimeout(() => {
+        this.recognitionVerifyTimer = null;
+        if (!this.listeningRequested || this.config.satelliteMicOnly || this.isProcessingCommand) return;
         if (!this.isListening && (this.config.continuousListening || this.config.wakeWordEnabled === true)) {
           console.warn('[SpeechService] ⚠️ El reconocimiento no arrancó en 4 s; recreando el motor.');
           this.recognitionStarting = false;
@@ -1199,9 +1229,12 @@ export class SpeechService {
   }
 
   public stopListening() {
+    this.listeningRequested = false;
     this.config.continuousListening = false;
     if (this.micRetryTimer) { clearTimeout(this.micRetryTimer); this.micRetryTimer = null; }
     if (this.recognitionRestartTimer) { clearTimeout(this.recognitionRestartTimer); this.recognitionRestartTimer = null; }
+    if (this.recognitionVerifyTimer) { clearTimeout(this.recognitionVerifyTimer); this.recognitionVerifyTimer = null; }
+    if (this.processingRestartTimer) { clearTimeout(this.processingRestartTimer); this.processingRestartTimer = null; }
     this.releaseMicHardwareFocus();
     if (this.recognition) {
       try {
@@ -1327,10 +1360,30 @@ export class SpeechService {
 
     return new Promise<boolean>((resolve) => {
       let settled = false;
+      let audio: HTMLAudioElement | null = null;
+      let watchdog: any = null;
+      const releaseAudio = () => {
+        if (!audio) return;
+        const el = audio;
+        audio = null;
+        try {
+          el.onended = null;
+          el.onerror = null;
+          el.pause();
+          if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src);
+        } catch (_) {}
+        if (this.neuralAudioEl === el) this.neuralAudioEl = null;
+      };
       const settle = (result: boolean) => {
         if (settled) return;
         settled = true;
-        clearTimeout(watchdog);
+        if (watchdog) clearTimeout(watchdog);
+        releaseAudio();
+        // Una locución reemplazada no debe tocar el estado, el ducking ni el audio de la nueva.
+        if (callId !== this.ttsSeq) {
+          resolve(result);
+          return;
+        }
         this.isSynthesizing = false;
         this.lastSpokenTimestamp = Date.now();
         this.ttsGuardUntil = Date.now() + 600; // 600ms de margen anti-eco tras locución
@@ -1342,35 +1395,32 @@ export class SpeechService {
       };
 
       // Watchdog generoso: MP3 + onended/onerror de Audio son fiables, esto cubre cuelgues raros
-      const watchdog = setTimeout(() => {
-        this.stopNeuralPlayback();
+      watchdog = setTimeout(() => {
         settle(true);
       }, 2000 + sanitized.length * 250);
 
       try {
-        const audio = new Audio(URL.createObjectURL(blob));
+        const el = new Audio(URL.createObjectURL(blob));
+        audio = el;
         const volumenVoz = Math.max(0.1, Math.min(1.0, this.config.speechVolume ?? 1.0));
         // La voz neuronal se enruta por el ecualizador (es lo unico ecualizable: la
         // musica de YouTube vive en un iframe protegido y no se puede procesar).
         // Si queda enrutada, el volumen se aplica en el grafo y no en el elemento.
-        const enrutada = AudioEngine.getInstance().connectMediaElement(audio, volumenVoz);
-        audio.volume = enrutada ? 1.0 : volumenVoz;
-        this.neuralAudioEl = audio;
+        const enrutada = AudioEngine.getInstance().connectMediaElement(el, volumenVoz);
+        el.volume = enrutada ? 1.0 : volumenVoz;
+        this.neuralAudioEl = el;
 
-        audio.onended = () => {
-          if (audio.src) { try { URL.revokeObjectURL(audio.src); } catch (_) {} }
+        el.onended = () => {
           settle(true);
         };
-        audio.onerror = () => {
+        el.onerror = () => {
           console.warn('[SpeechService] Error reproduciendo audio neuronal, cayendo a voz del navegador');
-          if (audio.src) { try { URL.revokeObjectURL(audio.src); } catch (_) {} }
           settle(false);
         };
 
-        const played = audio.play();
+        const played = el.play();
         if (played && typeof played.catch === 'function') {
           played.catch(() => {
-            if (audio.src) { try { URL.revokeObjectURL(audio.src); } catch (_) {} }
             settle(false);
           });
         }
@@ -1455,7 +1505,7 @@ export class SpeechService {
           // servicio no responde, se cae a las voces locales del navegador.
           const hablo = await this.speakWithNeural(sanitized, 'edge', finalRate, finalPitch, mySeq);
           if (hablo) return;
-          return await this.speakWithBrowser(sanitized, finalRate, finalPitch);
+          return await this.speakWithBrowser(sanitized, finalRate, finalPitch, mySeq);
         }
 
         const started = await this.speakWithNeural(sanitized, engine, finalRate, finalPitch, mySeq);
@@ -1474,12 +1524,12 @@ export class SpeechService {
     // Última línea de defensa: navegador si la cadena completa falló
     // (salvo en pruebas de un motor concreto, para oír exactamente ese motor)
     if (mySeq === this.ttsSeq && !chain.includes('edge') && !engineOverride) {
-      return this.speakWithBrowser(sanitized, finalRate, finalPitch);
+      return this.speakWithBrowser(sanitized, finalRate, finalPitch, mySeq);
     }
   }
 
   /** TTS clásico con las voces locales del navegador (speechSynthesis) */
-  private speakWithBrowser(sanitized: string, finalRate: number, finalPitch: number): Promise<void> {
+  private speakWithBrowser(sanitized: string, finalRate: number, finalPitch: number, callId: number): Promise<void> {
     return new Promise((resolve) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         resolve();
@@ -1555,9 +1605,18 @@ export class SpeechService {
       }
 
       let hasCompleted = false;
+      let watchdogTimer: any = null;
+      let startTimer: any = null;
       const finishSpeaking = () => {
         if (hasCompleted) return;
         hasCompleted = true;
+        if (watchdogTimer) clearTimeout(watchdogTimer);
+        if (startTimer) clearTimeout(startTimer);
+        // Una locución reemplazada no debe apagar el estado ni el ducking de la nueva.
+        if (callId !== this.ttsSeq) {
+          resolve();
+          return;
+        }
         this.isSynthesizing = false;
         this.browserUtteranceActive = false;
         this.lastSpokenTimestamp = Date.now();
@@ -1578,12 +1637,18 @@ export class SpeechService {
       utterance.onend = finishSpeaking;
       utterance.onerror = finishSpeaking;
 
-      // Safety timeout: in case speechSynthesis hangs in browser without firing onend
-      setTimeout(finishSpeaking, 4000);
+      // Watchdog proporcional al texto (mínimo 4 s): antes cortaba frases largas a los 4 s.
+      const watchdogMs = Math.max(4000, Math.round((1800 + sanitized.length * 150) / Math.max(0.5, finalRate)));
+      watchdogTimer = setTimeout(finishSpeaking, watchdogMs);
 
       // Slight delay allows Chromium/Edge's internal audio dispatcher to stabilize after cancel()
       this.browserUtteranceActive = true;
-      setTimeout(() => {
+      startTimer = setTimeout(() => {
+        startTimer = null;
+        if (callId !== this.ttsSeq) {
+          finishSpeaking();
+          return;
+        }
         try {
           window.speechSynthesis.speak(utterance);
         } catch (err) {

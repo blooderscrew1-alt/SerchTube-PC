@@ -183,6 +183,22 @@ export class ChromeMediaService {
     );
   }
 
+  /** Pausa el audio silencioso y suelta los handlers al desmontar la app. */
+  public suspend() {
+    try { this.silentAudio?.pause(); } catch (_) {}
+    try {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'none';
+        (['play', 'pause', 'nexttrack', 'previoustrack', 'seekto', 'seekbackward', 'stop'] as MediaSessionAction[])
+          .forEach(action => {
+            try { navigator.mediaSession.setActionHandler(action, null); } catch (_) {}
+          });
+      }
+    } catch (_) {}
+    this.lastMediaPlaybackState = '';
+    this.lastPositionKey = '';
+  }
+
   /**
    * Listen for window messages sent by Chrome extensions or userscripts
    */

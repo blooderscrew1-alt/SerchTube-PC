@@ -64,7 +64,13 @@ export const AutoShutdownModal: React.FC<AutoShutdownModalProps> = ({
   const [isToday, setIsToday] = useState<boolean>(true);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !config.enabled) {
+      if (isOpen) {
+        setCountdownText('');
+        setIsToday(true);
+      }
+      return;
+    }
 
     const updateTimer = () => {
       const calc = getMsUntilTargetTime(config.targetTime, config.daysOfWeek);
@@ -75,7 +81,7 @@ export const AutoShutdownModal: React.FC<AutoShutdownModalProps> = ({
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [isOpen, config.targetTime, config.daysOfWeek]);
+  }, [isOpen, config.enabled, config.targetTime, config.daysOfWeek]);
 
   if (!isOpen) return null;
 

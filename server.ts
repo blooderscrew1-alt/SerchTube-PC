@@ -817,6 +817,7 @@ function pickRandomOption<T>(arr: T[]): T {
 }
 
 // Fallback local parser with rich dynamic variants tailored for SerchTube Music
+let dynamicFeedbackCache: Record<string, Record<string, string[]>> | null = null;
 function parseVoiceCommandLocally(transcript: string, personality: string, currentTrack?: any, currentVolume?: number): any {
   const text = (transcript || "").trim().toLowerCase();
   const currentTitle = currentTrack?.title || null;
@@ -826,7 +827,7 @@ function parseVoiceCommandLocally(transcript: string, personality: string, curre
     const vol = params.volume ?? currentVolume ?? 70;
     const preset = params.preset || "Hi-Fi";
 
-    const feedbackMap: Record<string, Record<string, string[]>> = {
+    const feedbackMap: Record<string, Record<string, string[]>> = dynamicFeedbackCache || (dynamicFeedbackCache = {
       play: {
         animada: [
           `¡Oído cocina, jefe! ¡Marchando ese temazo de ${target} con todo el sabor!`,
@@ -1552,7 +1553,7 @@ function parseVoiceCommandLocally(transcript: string, personality: string, curre
           `Apagado total de terminal en curso.`
         ]
       }
-    };
+    });
 
     const actionMap = feedbackMap[action] || feedbackMap['play'];
     const variants = actionMap[personality] || actionMap['animada'] || actionMap['directa'];

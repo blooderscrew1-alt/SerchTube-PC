@@ -119,6 +119,7 @@ const ScreensaverBackgroundVideoComponent: React.FC<ScreensaverBackgroundVideoPr
   // Listen to YouTube postMessage events for actual state & progress delivery
   useEffect(() => {
     const handleWindowMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
       if (typeof event.data !== 'string') return;
       try {
         const data = JSON.parse(event.data);
@@ -216,6 +217,8 @@ const ScreensaverBackgroundVideoComponent: React.FC<ScreensaverBackgroundVideoPr
 
     // Ping iframe for current position
     heartbeatIntervalRef.current = setInterval(() => {
+      // Con la pestaña oculta no hace falta ping; al volver se reinician los relojes.
+      if (document.visibilityState === 'hidden') return;
       // Send query to get real position
       sendYtCommand('getCurrentTime');
 
@@ -270,6 +273,17 @@ const ScreensaverBackgroundVideoComponent: React.FC<ScreensaverBackgroundVideoPr
       }
     };
   }, [autoRecover, onVideoStatusChange, resumePlaybackSmooth, sendYtCommand, internalReloadKey]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'hidden') {
+        lastRealMovementTimeRef.current = Date.now();
+        initialLoadTimeRef.current = Date.now();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   // Handle external force reload trigger (from "Descongelar" button)
   useEffect(() => {
