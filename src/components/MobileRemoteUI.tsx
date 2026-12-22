@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Disc3,
   Download,
+  Globe,
   Home,
   Infinity as InfinityIcon,
   Keyboard,
@@ -140,6 +141,8 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
       return false;
     }
   })();
+  // Pop-up inicial al escanear el QR con el celular (solo en la web, no dentro del APK).
+  const [showAppChoice, setShowAppChoice] = useState(true);
 
   const queue = useMemo<Track[]>(() => {
     if (Array.isArray(playlistQueue) && playlistQueue.length > 0) return playlistQueue;
@@ -952,6 +955,35 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
             <button type="button" className="mr-sheet-cancel" onClick={() => setSelectedResult(null)}>
               Cancelar
             </button>
+          </div>
+        </div>
+      )}
+
+      {showAppChoice && !isApkWrapper && (
+        <div className="mr-modal-backdrop mr-choice-backdrop" role="dialog" aria-modal="true" aria-labelledby="mr-choice-title">
+          <div className="mr-install-modal mr-choice-modal">
+            <div className="mr-install-icon"><Download size={22} /></div>
+            <h3 id="mr-choice-title">¿Cómo quieres usar SerchTube?</h3>
+            <p>Descarga la app oficial para Android o entra directo desde el navegador de tu teléfono.</p>
+            <div className="mr-choice-actions">
+              <a
+                className="mr-choice-btn mr-choice-primary"
+                href={ANDROID_APK_URL}
+                onClick={() => setShowAppChoice(false)}
+              >
+                <Download size={18} />
+                <span>Descargar app</span>
+              </a>
+              <button
+                type="button"
+                className="mr-choice-btn mr-choice-secondary"
+                onClick={() => setShowAppChoice(false)}
+              >
+                <Globe size={18} />
+                <span>Continuar en web</span>
+              </button>
+            </div>
+            <p className="mr-install-note">La app se descarga directamente como APK desde GitHub.</p>
           </div>
         </div>
       )}

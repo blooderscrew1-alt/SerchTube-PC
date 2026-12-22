@@ -1122,8 +1122,56 @@ export default function App() {
   const warningVoiceSpokenRef = useRef<boolean>(false);
   const shutdownFadingActiveRef = useRef<boolean>(false);
   const originalVolumeBeforeFadeRef = useRef<number>(10);
+  // Ventana de escucha dedicada para cancelar el apagado diciendo "cancelar"
+  // justo después del aviso hablado (sin necesidad de decir la palabra clave).
+  const shutdownCancelListenActiveRef = useRef<boolean>(false);
+  const shutdownCancelListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shutdownWarningEpochRef = useRef<number>(0);
+  const autoShutdownConfigRef = useRef<AutoShutdownConfig>(autoShutdownConfig);
+  autoShutdownConfigRef.current = autoShutdownConfig;
+
+  const stopShutdownCancelListening = useCallback(() => {
+    if (shutdownCancelListenTimerRef.current) {
+      clearTimeout(shutdownCancelListenTimerRef.current);
+      shutdownCancelListenTimerRef.current = null;
+    }
+    if (shutdownCancelListenActiveRef.current) {
+      shutdownCancelListenActiveRef.current = false;
+      try {
+        SpeechService.getInstance().setAwaitingCommand(false);
+      } catch (_) {}
+    }
+  }, []);
+
+  const startShutdownCancelListening = useCallback(() => {
+    if (shutdownCancelListenTimerRef.current) {
+      clearTimeout(shutdownCancelListenTimerRef.current);
+      shutdownCancelListenTimerRef.current = null;
+    }
+    shutdownCancelListenActiveRef.current = true;
+    const svc = SpeechService.getInstance();
+    try {
+      svc.setAwaitingCommand(true);
+      svc.startListening();
+    } catch (_) {}
+    // Ventana de 12 segundos para decir "cancelar". Si nadie habla, se cierra
+    // y el apagado programado sigue su curso normal.
+    shutdownCancelListenTimerRef.current = setTimeout(() => {
+      shutdownCancelListenTimerRef.current = null;
+      if (!shutdownCancelListenActiveRef.current) return;
+      shutdownCancelListenActiveRef.current = false;
+      try {
+        svc.setAwaitingCommand(false);
+        svc.setCommandCooldown(1500);
+      } catch (_) {}
+    }, 12000);
+  }, []);
 
   const handleUpdateAutoShutdown = useCallback((updated: Partial<AutoShutdownConfig>) => {
+    if (updated.enabled === false) {
+      shutdownWarningEpochRef.current++;
+      stopShutdownCancelListening();
+    }
     setAutoShutdownConfig(prev => {
       const next = { ...prev, ...updated };
       try {
@@ -1131,9 +1179,11 @@ export default function App() {
       } catch (e) {}
       return next;
     });
-  }, []);
+  }, [stopShutdownCancelListening]);
 
   const handlePostponeShutdown = useCallback((minutes: number) => {
+    shutdownWarningEpochRef.current++;
+    stopShutdownCancelListening();
     // Postpone target time by given minutes
     const now = new Date();
     now.setMinutes(now.getMinutes() + minutes);
@@ -1154,9 +1204,11 @@ export default function App() {
       text: `Apagado pospuesto ${minutes} min (Nueva hora: ${newTarget})`,
       timestamp: Date.now()
     });
-  }, [handleUpdateAutoShutdown]);
+  }, [handleUpdateAutoShutdown, stopShutdownCancelListening]);
 
   const handleCancelShutdown = useCallback(() => {
+    shutdownWarningEpochRef.current++;
+    stopShutdownCancelListening();
     handleUpdateAutoShutdown({ enabled: false });
     cancelSystemShutdown();
     setShutdownWarningState({
@@ -1174,9 +1226,11 @@ export default function App() {
       text: 'Auto-Apagado de PC Cancelado',
       timestamp: Date.now()
     });
-  }, [handleUpdateAutoShutdown]);
+  }, [handleUpdateAutoShutdown, stopShutdownCancelListening]);
 
   const handleExecuteShutdownNow = useCallback(async () => {
+    shutdownWarningEpochRef.current++;
+    stopShutdownCancelListening();
     setShutdownWarningState({
       isOpen: false,
       remainingSeconds: 0,
@@ -1203,7 +1257,7 @@ export default function App() {
     });
 
     await executeSystemShutdown(autoShutdownConfig.mode, 0, autoShutdownConfig.cleanupBeforeShutdown !== false);
-  }, [autoShutdownConfig.mode, autoShutdownConfig.cleanupBeforeShutdown]);
+  }, [autoShutdownConfig.mode, autoShutdownConfig.cleanupBeforeShutdown, stopShutdownCancelListening]);
 
   const handleTriggerTestWarning = useCallback(() => {
     playWarningChime();
@@ -1252,9 +1306,39 @@ export default function App() {
         if (!warningVoiceSpokenRef.current && autoShutdownConfig.speakWarning !== false) {
           warningVoiceSpokenRef.current = true;
           const mins = Math.ceil(remainingSecs / 60);
-          SpeechService.getInstance().speak(
-            `Aviso: El ordenador se apagará automáticamente en ${mins === 1 ? '1 minuto' : `${mins} minutos`} según lo programado.`
-          );
+          const epoch = ++shutdownWarningEpochRef.current;
+          const svc = SpeechService.getInstance();
+          const warningPhrase = `Aviso: El ordenador se apagará automáticamente en ${mins === 1 ? '1 minuto' : `${mins} minutos`} según lo programado. Si quieres cancelar, solo di "cancelar" después del tono.`;
+          // Apenas termina la locución, se abre el micrófono una ventana breve para
+          // escuchar "cancelar" sin palabra clave. Si nadie lo dice, el apagado sigue.
+          Promise.resolve(svc.speak(warningPhrase))
+            .then(() => {
+              if (epoch !== shutdownWarningEpochRef.current) return;
+              const cfg = autoShutdownConfigRef.current;
+              if (!cfg.enabled || cfg.speakWarning === false) return;
+              const check = getMsUntilTargetTime(cfg.targetTime, cfg.daysOfWeek);
+              const wSecs = Math.max(30, (cfg.warningMinutesBefore || 2) * 60);
+              if (check.seconds <= 0 || check.seconds > wSecs) return;
+
+              // Pequeña pausa anti-eco + limpieza del búfer de reconocimiento para
+              // que la propia voz del aviso ("di cancelar") no cancele el apagado.
+              if (shutdownCancelListenTimerRef.current) {
+                clearTimeout(shutdownCancelListenTimerRef.current);
+              }
+              shutdownCancelListenTimerRef.current = setTimeout(() => {
+                shutdownCancelListenTimerRef.current = null;
+                if (epoch !== shutdownWarningEpochRef.current) return;
+                const cfg2 = autoShutdownConfigRef.current;
+                if (!cfg2.enabled) return;
+                const check2 = getMsUntilTargetTime(cfg2.targetTime, cfg2.daysOfWeek);
+                if (check2.seconds <= 0) return;
+                try {
+                  svc.resetSession();
+                } catch (_) {}
+                startShutdownCancelListening();
+              }, 700);
+            })
+            .catch(() => {});
         }
 
         // Soft volume fade in last 60 seconds if configured
@@ -1309,7 +1393,8 @@ export default function App() {
     shutdownWarningState.isTesting,
     shutdownWarningState.remainingSeconds,
     shutdownWarningState.isOpen,
-    handleExecuteShutdownNow
+    handleExecuteShutdownNow,
+    startShutdownCancelListening
   ]);
 
   const handleUpdateEqSettings = useCallback((updated: Partial<EqualizerSettings>) => {
@@ -1843,6 +1928,24 @@ export default function App() {
 
     speechService.setCallbacks(
       (transcript, isFinal) => {
+        // 0) Ventana de cancelación por voz del apagado programado: se escucha
+        //    "cancelar" (o equivalentes) sin exigir la palabra clave. Cualquier
+        //    otra cosa se ignora para no disparar órdenes por ruido ambiental.
+        if (shutdownCancelListenActiveRef.current) {
+          const normCancel = normalizeText(transcript);
+          const isCancelWord = /\bcancel(ar|a|e|o|en|alo|acion)\b|\bolvidal[oa]\b|\bno apagues\b|\bdetener (el )?apagado\b|\babortar (el )?apagado\b/.test(normCancel);
+          if (isCancelWord) {
+            stopShutdownCancelListening();
+            handleCancelShutdown();
+            setLastTranscript(transcript);
+            setAssistantResponse('❌ Apagado programado cancelado por voz');
+            try {
+              SpeechService.getInstance().speak('Apagado programado cancelado.');
+            } catch (_) {}
+          }
+          return;
+        }
+
         const currentConfig = speechConfigRef.current;
         const wakeEnabled = currentConfig.wakeWordEnabled !== false;
         const wakeWordStr = currentConfig.wakeWord || 'música';
@@ -2126,6 +2229,11 @@ export default function App() {
       if (screensaverTimerRef.current) clearTimeout(screensaverTimerRef.current);
       if (activeListeningTimerRef.current) clearTimeout(activeListeningTimerRef.current);
       if (pendingGreetingTimerRef.current) clearTimeout(pendingGreetingTimerRef.current);
+      if (shutdownCancelListenTimerRef.current) {
+        clearTimeout(shutdownCancelListenTimerRef.current);
+        shutdownCancelListenTimerRef.current = null;
+      }
+      shutdownCancelListenActiveRef.current = false;
       cancelDelayedMicCountdown();
       try {
         speechService.clearCallbacks();

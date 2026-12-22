@@ -1999,6 +1999,64 @@
   color: #17121f;
 }
 
+/* Pop-up inicial al escanear el QR: Descargar app vs Continuar en web */
+.mr-choice-modal {
+  width: min(380px, 100%);
+  padding: 26px 22px 20px;
+}
+
+.mr-choice-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.mr-install-modal .mr-choice-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 0;
+  padding: 13px 14px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: transform 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.mr-install-modal .mr-choice-btn:active {
+  transform: scale(0.98);
+}
+
+.mr-install-modal .mr-choice-primary {
+  border: 0;
+  background: #17151d;
+  color: #ffffff;
+}
+
+.mr-install-modal .mr-choice-secondary {
+  border: 1px solid rgba(23, 21, 29, 0.22);
+  background: transparent;
+  color: #17151d;
+}
+
+.mr-app[data-theme="dark"] .mr-install-modal .mr-choice-primary {
+  background: #f8f3ff;
+  color: #17121f;
+}
+
+.mr-app[data-theme="dark"] .mr-install-modal .mr-choice-secondary {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #f8f3ff;
+}
+
 html:fullscreen,
 html:fullscreen body {
   overscroll-behavior: none;
