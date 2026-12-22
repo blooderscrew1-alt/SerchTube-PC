@@ -2726,6 +2726,7 @@ export default function App() {
       if (document.visibilityState !== 'visible') return;
 
       const activeEl = document.activeElement;
+      let editableFocused = false;
       if (activeEl) {
         const tag = activeEl.tagName.toUpperCase();
         if (
@@ -2734,8 +2735,20 @@ export default function App() {
           tag === 'SELECT' ||
           (activeEl as HTMLElement).isContentEditable
         ) {
-          return;
+          editableFocused = true;
         }
+      }
+      if (editableFocused) {
+        const editableInsideScreensaver = Boolean((activeEl as HTMLElement).closest?.('#screensaver-overlay'));
+        if (!isScreensaverActive || editableInsideScreensaver) return;
+        // Un input oculto detras del protector no debe robar la primera tecla.
+        try { (activeEl as HTMLElement).blur(); } catch (_) {}
+      }
+
+      const isWakeFromKeyboardKey =
+        e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Escape' || e.code === 'NumpadEnter';
+      if (isScreensaverActive && isWakeFromKeyboardKey) {
+        setIsScreensaverActive(false);
       }
 
       // 1. Interceptar teclas de volumen multimedia del teclado/control para cambiar el volumen de la App sin tocar Windows

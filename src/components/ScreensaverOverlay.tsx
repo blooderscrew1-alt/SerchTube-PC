@@ -178,6 +178,56 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
   const [isInteractiveMode, setIsInteractiveMode] = useState<boolean>(false);
   const [reloadVideoTrigger, setReloadVideoTrigger] = useState<number>(0);
   const [videoStatus, setVideoStatus] = useState<'playing' | 'buffering' | 'stalled' | 'ready'>('ready');
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const isInteractiveModeRef = useRef(isInteractiveMode);
+  isInteractiveModeRef.current = isInteractiveMode;
+
+  // Al entrar al protector, soltar cualquier input oculto que haya quedado enfocado.
+  // Si no, la primera tecla se perdería dentro del formulario de fondo.
+  useEffect(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && !active.closest('#screensaver-overlay')) {
+      try { active.blur(); } catch (_) {}
+    }
+    // El iframe de YouTube es otro documento: si se queda con el foco, las teclas
+    // nunca llegan a SerchTube. El foco permanece en el protector.
+    const focusOverlay = () => {
+      if (isInteractiveModeRef.current) return;
+      try { (document.activeElement as HTMLElement | null)?.blur?.(); } catch (_) {}
+      try { overlayRef.current?.focus({ preventScroll: true }); } catch (_) {}
+    };
+    const focusTimer = window.setTimeout(focusOverlay, 60);
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!isInteractiveModeRef.current && target?.tagName === 'IFRAME' && overlayRef.current?.contains(target)) {
+        focusOverlay();
+      }
+    };
+    document.addEventListener('focusin', handleFocusIn, true);
+
+    const handleScreensaverKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      const key = event.key;
+      const isTextKey = key.length === 1 || key === 'Enter' || key === 'Backspace' || key === 'Escape' || event.code === 'NumpadEnter';
+      if (!isTextKey) return;
+      const target = event.target as HTMLElement | null;
+      // Permitir escribir en los campos del panel de personalización del propio protector.
+      if (target && target.closest('#screensaver-overlay') &&
+          target.matches('input, textarea, select, [contenteditable="true"]')) {
+        return;
+      }
+      onDismissRef.current();
+    };
+
+    window.addEventListener('keydown', handleScreensaverKey, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('focusin', handleFocusIn, true);
+      window.removeEventListener('keydown', handleScreensaverKey, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (showAuthModal) setHasMountedAuthModal(true);
@@ -808,7 +858,9 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
   return (
     <div
       id="screensaver-overlay"
-      className="fixed inset-0 z-50 bg-black flex flex-col justify-between p-6 select-none animate-fadeIn cursor-pointer overflow-hidden"
+      ref={overlayRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 bg-black flex flex-col justify-between p-6 select-none animate-fadeIn cursor-pointer overflow-hidden outline-none"
       onClick={onDismiss}
     >
       {/* Background YouTube Video with Hardware Acceleration & Anti-Stuck Watchdog */}
