@@ -2178,6 +2178,16 @@ export default function App() {
           const isAwaiting = isAwaitingCommandRef.current;
           const isDirect = isDirectMicActiveRef.current;
           const wakeEnabled = speechConfigRef.current.wakeWordEnabled !== false;
+
+          // 🛡️ RED DE SEGURIDAD DEL PROTECTOR DE PANTALLA:
+          // Si el micrófono se abrió para escuchar una orden (desde cualquier ruta:
+          // palabra clave, satélite, QR, botón o cuenta regresiva), el protector
+          // NO puede quedar visible/colgado sobre la ventana de escucha. Se cierra
+          // aquí como respaldo aunque otra ruta ya lo haya intentado cerrar.
+          if (isAwaiting || isDirect || delayedMicActiveRef.current) {
+            setIsScreensaverActive(false);
+          }
+
           if (!wakeEnabled || isAwaiting || isDirect) {
             setSystemStatus('listening');
             setIsListening(true);
@@ -2314,10 +2324,12 @@ export default function App() {
     // 2. Mientras el asistente está escuchando, en cuenta regresiva o procesando
     //    una orden, el protector NO debe reaparecer sobre la pantalla de escucha.
     //    El contador de inactividad se reanuda cuando la interacción termina.
+    //    "listening" cubre la ventana de micrófono abierto (local o satélite).
     const isAssistantInteractionActive =
       delayedMicCountdown.active ||
       isAwaitingCommandAfterWakeWord ||
       isDirectMicActive ||
+      systemStatus === 'listening' ||
       isAssistantProcessingOrSpeaking;
     if (isAssistantInteractionActive) {
       if (isScreensaverActive) setIsScreensaverActive(false);
@@ -2375,6 +2387,7 @@ export default function App() {
     delayedMicCountdown.active,
     isAwaitingCommandAfterWakeWord,
     isDirectMicActive,
+    systemStatus,
     isAssistantProcessingOrSpeaking
   ]);
 
