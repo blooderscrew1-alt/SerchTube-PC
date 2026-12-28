@@ -169,6 +169,11 @@ export class NodeSyncService {
           room: this.config.room
         }));
 
+        // Reenvía la última jerarquía de micrófonos informada (PC / satélites)
+        if (this.lastMicPolicy) {
+          this.sendMicPolicy(this.lastMicPolicy);
+        }
+
         // Heartbeat ping every 10s
         if (this.pingInterval) clearInterval(this.pingInterval);
         this.pingInterval = setInterval(() => {
@@ -622,7 +627,10 @@ export class NodeSyncService {
    * de la PC está en uso. El servidor usa esto para ceder o rechazar el
    * "micrófono directo" de los satélites Android.
    */
+  private lastMicPolicy: { micPriority?: 'pc_first' | 'satellite_first'; pcMicActive?: boolean } | null = null;
+
   public sendMicPolicy(policy: { micPriority?: 'pc_first' | 'satellite_first'; pcMicActive?: boolean }) {
+    this.lastMicPolicy = { ...this.lastMicPolicy, ...policy };
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
     this.ws.send(JSON.stringify({
