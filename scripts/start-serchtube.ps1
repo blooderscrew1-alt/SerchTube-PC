@@ -488,13 +488,20 @@ function Get-ExtensionesInstaladas([string]$Familia) {
   }
 }
 
-function Get-ExtensionAutoZoom {
-  # Devuelve la extension descomprimida "YouTube Auto Zoom" registrada en Edge,
-  # con la fecha en que Edge la registro. Sirve para saber si Edge sigue con la
-  # 1.7.0 en memoria (sin puente) aunque en disco ya este la 1.8.0: Edge NO vuelve
-  # a leer una extension descomprimida hasta que se recarga o se reinicia.
+function Get-ExtensionAutoZoom([string]$Familia = 'Edge') {
+  # Devuelve la extensión descomprimida "YouTube Auto Zoom" registrada en el
+  # perfil normal del navegador elegido. Las extensiones cargadas solo para la
+  # sesión con --load-extension usan location=8 y no cuentan como instaladas:
+  # hay que volver a pasar los flags en cada arranque.
   try {
-    $p = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default\Secure Preferences'
+    $raices = @{
+      'Edge'   = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'
+      'Chrome' = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+      'Brave'  = Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data'
+    }
+    $raiz = $raices[$Familia]
+    if (-not $raiz) { return $null }
+    $p = Join-Path $raiz 'Default\Secure Preferences'
     if (-not (Test-Path -LiteralPath $p)) { return $null }
     $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json
     foreach ($prop in $j.extensions.settings.PSObject.Properties) {
@@ -798,31 +805,65 @@ try {
   }
 
   # --------------------------- 6.5) Extension Auto Zoom incluida en el proyecto
-  # La extension vive en extensions\yt-blackbars dentro del repositorio. Si el
-  # navegador elegido NO la tiene instalada, se carga para esta sesion con
-  # --load-extension: asi SerchTube funciona en cualquier PC sin instalar nada a
-  # mano. Si ya esta instalada no se toca, para no duplicarla.
-  # Nota: Edge no relee una extension descomprimida hasta pulsar Recargar en
-  # edge://extensions o reiniciar el navegador. Si el boton del pie muestra el
-  # punto ambar ("sin respuesta"), es exactamente eso.
+  # La extension vive en extensions\yt-blackbars dentro del repositorio y se
+  # incluye por defecto: si el navegador elegido no tiene una copia valida, se
+  # carga en esta sesion sin instalar nada desde la tienda. Si ya esta instalada
+  # no se toca, para no duplicarla.
   $CargarExtensionPropia = $false
   $ExtensionPropia = Join-Path $Raiz 'extensions\yt-blackbars'
-  if (-not $SinExtensionPropia -and (Test-Path -LiteralPath (Join-Path $ExtensionPropia 'manifest.json'))) {
-    $extInstalada = Get-ExtensionAutoZoom
+  $ManifiestoPropio = Join-Path $ExtensionPropia 'manifest.json'
+  if (-not $SinExtensionPropia -and (Test-Path -LiteralPath $ManifiestoPropio)) {
+    # El perfil dedicado no usa las extensiones instaladas en el perfil normal.
+    $extInstalada = if ($UsarPerfilDedicado) { $null } else { Get-ExtensionAutoZoom $nav.Nombre }
     if ($extInstalada) {
-      if (Test-ExtensionConPuente $extInstalada.Path) {
+      $rutaInstalada = [string]$extInstalada.Path
+      $tieneManifiestoInstalado = $false
+      if ($rutaInstalada) {
+        $tieneManifiestoInstalado = Test-Path -LiteralPath (Join-Path $rutaInstalada 'manifest.json')
+      }
+      if ($tieneManifiestoInstalado -and (Test-ExtensionConPuente $rutaInstalada)) {
         Write-Paso "Extension Auto Zoom: instalada con el puente de SerchTube."
-        Write-Paso "Si el boton del pie muestra el punto ambar, abrela en edge://extensions y pulsa Recargar."
+        Write-Paso "Si el boton del pie muestra el punto ambar, cierra el navegador por completo y vuelve a iniciar."
+      } elseif (-not $tieneManifiestoInstalado) {
+        Write-Aviso "La copia de Auto Zoom registrada en $($nav.Nombre) ya no existe en disco."
+        Write-Paso "Se usara la copia actual incluida en el proyecto."
+        $CargarExtensionPropia = $true
       } else {
         # No se carga la copia del proyecto: al estar ya instalada habria DOS
         # extensiones inyectando a la vez en el mismo iframe de YouTube.
         Write-Aviso "La extension Auto Zoom instalada es la version antigua (sin puente de SerchTube)."
-        Write-Aviso "Abre edge://extensions y pulsa Recargar en 'YouTube Auto Zoom - Barras negras'."
-        Write-Aviso "Ruta instalada: $($extInstalada.Path)"
+        Write-Aviso "Abre la pagina de extensiones del navegador y pulsa Recargar en 'YouTube Auto Zoom - Barras negras'."
+        Write-Aviso "Ruta instalada: $rutaInstalada"
       }
     } else {
-      Write-Paso "Extension Auto Zoom: no estaba instalada; se carga desde el proyecto para esta sesion."
       $CargarExtensionPropia = $true
+      Write-Paso "Extension Auto Zoom: incluida por defecto; se carga desde el proyecto."
+    }
+  } elseif ($SinExtensionPropia) {
+    Write-Paso "Extension Auto Zoom: carga automatica desactivada (-SinExtensionPropia)."
+  } else {
+    Write-Aviso "No se encontro la extension incluida en extensions\yt-blackbars."
+  }
+
+  # Chromium 137+ (Edge, Chrome y Brave) ignora --load-extension por defecto.
+  # Este modificador vuelve a habilitarlo solo para las extensiones locales
+  # indicadas en este mismo arranque. Ademas hace falta un proceso nuevo: si el
+  # navegador ya estaba abierto, aunque solo fuera en segundo plano, reutilizaria
+  # su proceso y descartaria los flags de carga de la extension.
+  if ($CargarExtensionPropia -and -not $SinExtensionPropia) {
+    $pidsParaExtension = @(Get-PidsNavegador $nav)
+    if ($pidsParaExtension.Count -gt 0) {
+      $ventanasAbiertas = @(Get-VentanasNavegador -Pids $pidsParaExtension)
+      if ($ventanasAbiertas.Count -eq 0) {
+        foreach ($pidNav in $pidsParaExtension) {
+          Stop-Process -Id $pidNav -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 900
+        Write-Paso "Se cerraron los procesos en segundo plano de $($nav.Nombre) para cargar Auto Zoom."
+      } else {
+        Write-Aviso "Auto Zoom esta incluido, pero $($nav.Nombre) ya tiene ventanas abiertas sin el."
+        Write-Aviso "Cierra $($nav.Nombre) por completo y vuelve a iniciar SerchTube para activarlo por defecto."
+      }
     }
   }
 
@@ -864,8 +905,12 @@ try {
     $a = @('--no-first-run', '--no-default-browser-check', '--disable-session-crashed-bubble',
       '--hide-crash-restore-bubble', '--disable-background-mode', '--start-maximized')
     if ($UsarPerfilDedicado) { $a = @("--user-data-dir=`"$PerfilReal`"") + $a }
-    # Extension propia del proyecto: solo cuando el perfil no la tiene instalada.
-    if ($CargarExtensionPropia) { $a += "--load-extension=`"$ExtensionPropia`"" }
+    # Extension propia incluida en el proyecto. El primer flag es obligatorio
+    # desde Chromium 137 para que --load-extension no se ignore.
+    if ($CargarExtensionPropia) {
+      $a += '--disable-features=DisableLoadExtensionCommandLineSwitch'
+      $a += "--load-extension=`"$ExtensionPropia`""
+    }
     if ($Modo -eq 'app') { $a += "--app=$Url" } else { $a += $Url }
     return $a
   }
@@ -914,4 +959,3 @@ try {
   if ($TengoElTurno) { try { $Candado.ReleaseMutex() } catch { } }
   $Candado.Dispose()
 }
-

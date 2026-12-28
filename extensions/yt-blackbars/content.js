@@ -1,100 +1,134 @@
 (() => {
   'use strict';
 
-  const DEFAULTS = { enabled: true, mode: 'zoom', strength: 100, threshold: 26, maxZoom: 2.5 };
-  const SAMPLE_MS = 250;     // cada cuánto se analiza un frame
-  const HISTORY = 6;         // muestras consecutivas necesarias para fijar (~1.5 s)
-  const STABLE_SPREAD = 0.01; // variación máxima entre muestras para considerarlas estables
-  const GIVE_UP = 40;        // si nunca se estabiliza, fija igualmente tras ~10 s
-  const MAX_BAR = 0.46;      // una barra nunca puede ocupar más de este % del frame
-  const MIN_BAR = 0.012;     // barras menores a 1.2% se ignoran
-  const SAMPLE_W = 320;      // ancho del canvas de análisis
+  /*
+   * YouTube Auto Zoom - Barras negras (integrante de SerchTube)
+   *
+   * Detecta las barras negras incrustadas en el vídeo y aplica Zoom, Estirar o
+   * Ajustar. En SerchTube el reproductor vive en un iframe y la pantalla completa
+   * la controla la página padre; por eso también se atiende el puente postMessage
+   * que usa el botón Auto Zoom de SerchTube.
+   */
+
+  const DEFAULTS = Object.freeze({
+    enabled: true,
+    mode: 'zoom',
+    strength: 100,
+    threshold: 26,
+    maxZoom: 2.5
+  });
+  const LABELS = { zoom: 'Zoom', stretch: 'Estirar', fit: 'Ajustar' };
+
+  const SAMPLE_MS = 250;
+  const HISTORY = 6;
+  const STABLE_SPREAD = 0.01;
+  const GIVE_UP = 40;
+  const MAX_BAR = 0.46;
+  const MIN_BAR = 0.012;
+  const SAMPLE_W = 320;
+
+  const BRIDGE_IN = 'serchtube-autozoom';
+  const BRIDGE_OUT = 'serchtube-autozoom-status';
+  const SOURCE_IN = 'serchtube';
+  const SOURCE_OUT = 'yt-autozoom';
 
   let cfg = { ...DEFAULTS };
   let video = null;
   let signature = '';
   let history = [];
-  let detected = null;       // {t,b,l,r} en fracciones 0..1
-  let failed = false;        // canvas bloqueado (DRM, etc.)
-  let locked = false;        // barras fijadas: se detecta UNA sola vez por video
-  let samples = 0;           // muestras válidas desde el último reinicio
+  let detected = null;
+  let failed = false;
+  let locked = false;
+  let samples = 0;
   let observer = null;
+  let forcedActive = false;
   const diag = { frames: 0, reason: 'esperando', raw: null };
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  /* ---------- Solo en pantalla completa ---------- */
-  // Puente con SerchTube: alli el video vive dentro de un <iframe> de youtube.com
-  // y la pantalla completa la pide la pagina padre (localhost), de modo que dentro
-  // del iframe document.fullscreenElement es null y la extension se quedaba
-  // inactiva. El padre lo avisa por postMessage y aqui se acepta como equivalente
-  // a estar en pantalla completa. En youtube.com normal esto no se activa nunca.
-  let forcedActive = false;
+  function getPlayer() {
+    return document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+  }
 
+  /* ---------- Activación: pantalla completa real o puente de SerchTube ---------- */
   function isFullscreen() {
     if (forcedActive) return true;
     const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    return !!fs && !!video && (fs === video || fs.contains(video));
+    return !!(fs && video && (fs === video || fs.contains(video)));
   }
 
-  /* ---------- Selección del <video> ---------- */
+  /* ---------- Selección del vídeo ---------- */
   function pickVideo() {
-    const vids = [...document.querySelectorAll('video')].filter(
-      v => v.videoWidth > 0 && v.offsetWidth > 0 && v.offsetHeight > 0
+    const videos = [...document.querySelectorAll('video')].filter(
+      candidate =>
+        candidate.videoWidth > 0 &&
+        candidate.offsetWidth > 0 &&
+        candidate.offsetHeight > 0
     );
-    if (!vids.length) return null;
-    vids.sort((a, b) => {
+    if (!videos.length) return null;
+    videos.sort((a, b) => {
       if (a.paused !== b.paused) return a.paused ? 1 : -1;
       return b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight;
     });
-    return vids[0];
+    return videos[0];
   }
 
-  /* ---------- Análisis de un frame ---------- */
+  /* ---------- Análisis de barras negras en un fotograma ---------- */
   function analyze(v) {
     const W = SAMPLE_W;
-    const H = Math.max(16, Math.round(W * v.videoHeight / v.videoWidth));
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const H = Math.max(16, Math.round((W * v.videoHeight) / v.videoWidth));
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    if (!ctx) {
+      diag.reason = 'canvas no disponible';
+      return null;
+    }
 
     let data;
     try {
       ctx.drawImage(v, 0, 0, W, H);
       data = ctx.getImageData(0, 0, W, H).data;
-    } catch (e) {
-      diag.reason = 'bloqueado: ' + e.message;
+    } catch (error) {
+      diag.reason = 'bloqueado: ' + error.message;
       return 'blocked';
     }
 
-    const T = cfg.threshold;
-    const rowCount = new Uint16Array(H); // píxeles no negros por fila
-    const colCount = new Uint16Array(W); // píxeles no negros por columna
+    const threshold = cfg.threshold;
+    const rowCount = new Uint16Array(H);
+    const colCount = new Uint16Array(W);
     for (let y = 0, i = 0; y < H; y++) {
       for (let x = 0; x < W; x++, i += 4) {
-        const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-        if (l > T) { rowCount[y]++; colCount[x]++; }
+        const luminance =
+          0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        if (luminance > threshold) {
+          rowCount[y]++;
+          colCount[x]++;
+        }
       }
     }
 
-    // Horizontales (arriba/abajo) y verticales (izquierda/derecha) se miden
-    // de forma independiente, así que funcionan solas o combinadas.
     const tolRow = Math.max(1, Math.floor(W * 0.02));
     const tolCol = Math.max(1, Math.floor(H * 0.02));
     const maxRows = Math.floor(H * MAX_BAR);
     const maxCols = Math.floor(W * MAX_BAR);
 
-    let top = 0, bottom = 0, left = 0, right = 0;
+    let top = 0;
+    let bottom = 0;
+    let left = 0;
+    let right = 0;
     while (top < maxRows && rowCount[top] <= tolRow) top++;
     while (bottom < maxRows && rowCount[H - 1 - bottom] <= tolRow) bottom++;
     while (left < maxCols && colCount[left] <= tolCol) left++;
     while (right < maxCols && colCount[W - 1 - right] <= tolCol) right++;
 
     if (top >= maxRows || bottom >= maxRows || left >= maxCols || right >= maxCols) {
-      diag.reason = 'frame muy oscuro / ambiguo';
+      diag.reason = 'fotograma muy oscuro o ambiguo';
       return null;
     }
 
-    // ¿hay contenido visible en la zona central?
     let lit = 0;
     for (let y = top; y < H - bottom; y++) lit += rowCount[y];
     const area = (H - top - bottom) * (W - left - right);
@@ -103,43 +137,53 @@
       return null;
     }
 
-    // 1 px de margen hacia dentro para evitar bordes degradados
-    const m = n => (n > 0 ? n + 1 : 0);
+    // Un píxel de margen hacia dentro evita los bordes suavizados.
+    const inside = n => (n > 0 ? n + 1 : 0);
     diag.reason = 'ok';
-    return { t: m(top) / H, b: m(bottom) / H, l: m(left) / W, r: m(right) / W };
+    return {
+      t: inside(top) / H,
+      b: inside(bottom) / H,
+      l: inside(left) / W,
+      r: inside(right) / W
+    };
   }
 
-  /* ---------- Estabilización: se fija UNA vez por video ---------- */
+  /* ---------- Estabilización: se fija una sola vez por vídeo ---------- */
   function resetDetection() {
-    history = []; detected = null; locked = false; samples = 0;
+    history = [];
+    detected = null;
+    locked = false;
+    samples = 0;
     diag.reason = 'esperando';
   }
 
-  function addSample(s) {
+  function addSample(sample) {
     samples++;
-    history.push(s);
+    history.push(sample);
     if (history.length > HISTORY) history.shift();
     if (history.length < HISTORY) return;
 
-    const keys = ['t', 'b', 'l', 'r'];
-    const min = {}, spread = {};
-    for (const k of keys) {
-      const vals = history.map(h => h[k]);
-      min[k] = Math.min(...vals);
-      spread[k] = Math.max(...vals) - min[k];
+    const minimum = {};
+    let stable = true;
+    for (const key of ['t', 'b', 'l', 'r']) {
+      const values = history.map(item => item[key]);
+      minimum[key] = Math.min(...values);
+      if (Math.max(...values) - minimum[key] > STABLE_SPREAD) stable = false;
     }
-    const stable = keys.every(k => spread[k] <= STABLE_SPREAD);
-    if (!stable && samples < GIVE_UP) return; // seguir midiendo, sin aplicar nada aún
+    if (!stable && samples < GIVE_UP) return;
 
-    for (const k of keys) if (min[k] < MIN_BAR) min[k] = 0;
-    detected = min;      // valor conservador (mínimo) de la ventana
-    locked = true;       // a partir de aquí no se vuelve a analizar este video
+    // Si una barra desaparece en una muestra, se toma el mínimo conservador.
+    for (const key of ['t', 'b', 'l', 'r']) {
+      if (minimum[key] < MIN_BAR) minimum[key] = 0;
+    }
+    detected = minimum;
+    locked = true;
     diag.reason = 'fijado';
-    console.log('[YT AutoZoom] barras fijadas para este video:', detected);
+    console.log('[YT AutoZoom] barras fijadas para este vídeo:', detected);
     render();
   }
 
-  /* ---------- Aplicar transformación ---------- */
+  /* ---------- Aplicación de la transformación ---------- */
   function clearTransform() {
     if (!video) return;
     video.style.removeProperty('transform');
@@ -147,77 +191,104 @@
     video.style.removeProperty('transition');
   }
 
-  // Posición y tamaño del video dentro del reproductor, ignorando transform
+  // Posición y tamaño del vídeo dentro del reproductor, ignorando transform.
   function layout() {
     const player = video.closest('.html5-video-player') || video.offsetParent || video.parentElement;
     if (!player) return null;
-    let x = 0, y = 0, e = video;
-    while (e && e !== player) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; }
-    if (e !== player) { x = video.offsetLeft; y = video.offsetTop; }
+    let x = 0;
+    let y = 0;
+    let element = video;
+    while (element && element !== player) {
+      x += element.offsetLeft;
+      y += element.offsetTop;
+      element = element.offsetParent;
+    }
+    if (element !== player) {
+      x = video.offsetLeft;
+      y = video.offsetTop;
+    }
     return {
-      Pw: player.clientWidth, Ph: player.clientHeight,
-      vw: video.offsetWidth, vh: video.offsetHeight, x, y,
+      Pw: player.clientWidth,
+      Ph: player.clientHeight,
+      vw: video.offsetWidth,
+      vh: video.offsetHeight,
+      x,
+      y
     };
   }
 
   function render() {
-    if (!video || !cfg.enabled || !isFullscreen() || !detected || failed) { clearTransform(); return; }
-    const L = layout();
-    if (!L || !L.vw || !L.vh || !L.Pw || !L.Ph) return;
-    const { Pw, Ph, vw, vh } = L;
+    if (!video || !cfg.enabled || !isFullscreen() || !detected || failed) {
+      clearTransform();
+      return;
+    }
+    const box = layout();
+    if (!box || !box.vw || !box.vh || !box.Pw || !box.Ph) return;
+
+    const { Pw, Ph, vw, vh } = box;
     diag.player = { Pw, Ph, vw, vh };
 
-    // Barras incrustadas en la imagen (detectadas) + barras del propio reproductor
-    // (el video es más chico que el reproductor, p. ej. un 4:3 en pantalla 16:9).
+    // Barras incrustadas en la imagen + barras del propio reproductor.
     const { t, b, l, r } = detected;
-    const cw = (1 - l - r) * vw;
-    const ch = (1 - t - b) * vh;
-    const fx = Pw / cw, fy = Ph / ch;
+    const contentWidth = (1 - l - r) * vw;
+    const contentHeight = (1 - t - b) * vh;
+    const fx = Pw / contentWidth;
+    const fy = Ph / contentHeight;
     const fit = Math.min(fx, fy);
-    const k = cfg.strength / 100;
+    const strength = cfg.strength / 100;
 
-    let sx, sy;
+    let scaleX;
+    let scaleY;
     if (cfg.mode === 'stretch') {
-      sx = fit + (fx - fit) * k;
-      sy = fit + (fy - fit) * k;
+      scaleX = fit + (fx - fit) * strength;
+      scaleY = fit + (fy - fit) * strength;
     } else if (cfg.mode === 'fit') {
-      sx = sy = fit;
-    } else { // zoom: mantiene proporción y recorta lo que sobre
-      sx = sy = fit + (Math.max(fx, fy) - fit) * k;
+      scaleX = scaleY = fit;
+    } else {
+      // Zoom: mantiene la proporción y recorta lo que sobre.
+      scaleX = scaleY = fit + (Math.max(fx, fy) - fit) * strength;
     }
+    scaleX = Math.min(scaleX, cfg.maxZoom);
+    scaleY = Math.min(scaleY, cfg.maxZoom);
 
-    sx = Math.min(sx, cfg.maxZoom);
-    sy = Math.min(sy, cfg.maxZoom);
-
-    // Centrar el contenido real en el reproductor
+    // Centrar el contenido real dentro del reproductor.
     const dx = ((l - r) / 2) * vw;
     const dy = ((t - b) / 2) * vh;
-    const tx = Pw / 2 - (L.x + vw / 2) - sx * dx;
-    const ty = Ph / 2 - (L.y + vh / 2) - sy * dy;
+    const tx = Pw / 2 - (box.x + vw / 2) - scaleX * dx;
+    const ty = Ph / 2 - (box.y + vh / 2) - scaleY * dy;
 
-    if (Math.abs(sx - 1) < 0.003 && Math.abs(sy - 1) < 0.003 && Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) {
+    if (
+      Math.abs(scaleX - 1) < 0.003 &&
+      Math.abs(scaleY - 1) < 0.003 &&
+      Math.abs(tx) < 0.5 &&
+      Math.abs(ty) < 0.5
+    ) {
       clearTransform();
       return;
     }
 
-    const st = video.style;
-    st.setProperty('transform-origin', 'center center', 'important');
-    st.setProperty('transition', 'transform .3s ease', 'important');
-    st.setProperty('transform', `translate(${tx}px, ${ty}px) scale(${sx}, ${sy})`, 'important');
+    const style = video.style;
+    style.setProperty('transform-origin', 'center center', 'important');
+    style.setProperty('transition', 'transform .3s ease', 'important');
+    style.setProperty(
+      'transform',
+      `translate(${tx}px, ${ty}px) scale(${scaleX}, ${scaleY})`,
+      'important'
+    );
   }
 
   /* ---------- Ciclo principal ---------- */
-  function attach(v) {
+  function attach(nextVideo) {
     if (observer) observer.disconnect();
     clearTransform();
-    video = v;
+    video = nextVideo;
     resetDetection();
     failed = false;
-    if (v) {
+    if (video) {
       observer = new ResizeObserver(render);
-      observer.observe(v);
-      const pl = v.closest('.html5-video-player') || v.offsetParent;
-      if (pl) observer.observe(pl);
+      observer.observe(video);
+      const player = video.closest('.html5-video-player') || video.offsetParent;
+      if (player) observer.observe(player);
     }
   }
 
@@ -226,202 +297,251 @@
     ensureButton();
     if (!cfg.enabled || document.hidden) return;
 
-    const v = pickVideo();
-    if (v !== video) attach(v);
+    const candidate = pickVideo();
+    if (candidate !== video) attach(candidate);
     if (!video) return;
 
-    const dur = isFinite(video.duration) ? Math.round(video.duration) : 'live';
+    const duration = isFinite(video.duration) ? Math.round(video.duration) : 'live';
     const ratio = (video.videoWidth / video.videoHeight).toFixed(2);
-    const vid = new URLSearchParams(location.search).get('v') || location.pathname;
-    // La resolución puede cambiar a mitad del video (calidad adaptativa); la proporción no.
-    const sig = `${video.currentSrc}|${vid}|${dur}|${ratio}`;
-    if (sig !== signature) { signature = sig; attach(video); }
-    if (!isFullscreen()) { clearTransform(); return; }
-    if (locked) { render(); return; }
+    const videoId = new URLSearchParams(location.search).get('v') || location.pathname;
+    // La calidad adaptativa puede cambiar la resolución, pero no la proporción.
+    const nextSignature = `${video.currentSrc}|${videoId}|${duration}|${ratio}`;
+    if (nextSignature !== signature) {
+      signature = nextSignature;
+      attach(video);
+    }
+    if (!isFullscreen()) {
+      clearTransform();
+      return;
+    }
+    if (locked) {
+      render();
+      return;
+    }
     if (failed || video.readyState < 2) return;
 
-    const res = analyze(video);
+    const result = analyze(video);
     diag.frames++;
-    if (res && res !== 'blocked') diag.raw = res;
-    render(); // reaplica por si YouTube reescribió el estilo del video
-    if (res === 'blocked') { failed = true; clearTransform(); return; }
-    if (res) addSample(res);
+    if (result && result !== 'blocked') diag.raw = result;
+    render(); // Reaplica por si YouTube reescribió el estilo del vídeo.
+    if (result === 'blocked') {
+      failed = true;
+      clearTransform();
+      return;
+    }
+    if (result) addSample(result);
   }
 
-  /* ---------- Configuración y persistencia del último estado ----------
-     Se guarda en chrome.storage.local (siempre disponible, por perfil, sobrevive
-     a reinicios del navegador y a la carga con --load-extension) y ADEMAS en
-     chrome.storage.sync (para compartirlo entre equipos con la misma cuenta).
-     Al arrancar se prefiere local, si no hay nada se usa sync, y si tampoco hay
-     nada se usan los DEFAULTS. Asi la extension recuerda siempre su ultimo modo. */
-  function guardarEstado(parcial) {
-    try { chrome.storage.local.set(parcial); } catch (_) {}
-    try { chrome.storage.sync.set(parcial); } catch (_) {}
+  /* ---------- Configuración y persistencia ---------- */
+  function saveState(partial) {
+    try { chrome.storage.local.set(partial); } catch (_) {}
+    try { chrome.storage.sync.set(partial); } catch (_) {}
   }
 
-  function normalizar(fuentes) {
-    const mezcla = Object.assign({}, DEFAULTS);
-    // De menos a mas prioridad: primero sync, luego local.
-    (fuentes || []).forEach(f => { if (f) Object.keys(DEFAULTS).forEach(k => { if (k in f) mezcla[k] = f[k]; }); });
-    return mezcla;
+  function normalizeState(sources) {
+    const merged = { ...DEFAULTS };
+    // De menor a mayor prioridad: primero sync, después local.
+    for (const source of sources || []) {
+      if (!source) continue;
+      for (const key of Object.keys(DEFAULTS)) {
+        if (key in source) merged[key] = source[key];
+      }
+    }
+    return merged;
   }
 
-  function cargarEstado() {
-    const terminar = (local, sync) => {
-      cfg = normalizar([sync, local]);
+  function loadState() {
+    const finish = (local, sync) => {
+      cfg = normalizeState([sync, local]);
       console.log('[YT AutoZoom] estado restaurado:', JSON.stringify(cfg));
       tick();
     };
-
     try {
       chrome.storage.local.get(null, local => {
         try {
-          chrome.storage.sync.get(null, sync => terminar(local, sync));
+          chrome.storage.sync.get(null, sync => finish(local, sync));
         } catch (_) {
-          terminar(local, null);
+          finish(local, null);
         }
       });
     } catch (_) {
       try {
-        chrome.storage.sync.get(null, sync => terminar(null, sync));
+        chrome.storage.sync.get(null, sync => finish(null, sync));
       } catch (_) {
-        terminar(null, null);
+        finish(null, null);
       }
     }
   }
 
   console.log('[YT AutoZoom] cargado en', location.href);
-  cargarEstado();
+  loadState();
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' && area !== 'sync') return;
-    for (const k in changes) {
-      if (k in DEFAULTS) cfg[k] = changes[k].newValue;
+    for (const key of Object.keys(changes)) {
+      if (key in DEFAULTS) cfg[key] = changes[key].newValue;
     }
     updateButton();
-    if (!cfg.enabled) { clearTransform(); return; }
+    if (!cfg.enabled) {
+      clearTransform();
+      return;
+    }
     if (changes.threshold) resetDetection();
     render();
   });
 
-  chrome.runtime.onMessage.addListener((msg, _s, send) => {
-    if (msg && msg.type === 'redetect') { resetDetection(); clearTransform(); send({ ok: true }); return; }
-    if (msg && msg.type === 'status') send({ locked, hasVideo: !!video, bars: detected, blocked: failed, fullscreen: isFullscreen(), diag, mode: cfg.mode });
-  });
-
-
-  /* ---------- Atajo: Bloq Mayús alterna zoom → estirar → ajustar → desactivado ---------- */
-  const LABELS = { zoom: 'Zoom', stretch: 'Estirar', fit: 'Ajustar' };
-  let osdEl = null, osdTimer = null;
-
-  function osd(text) {
-    const host = document.fullscreenElement || document.webkitFullscreenElement ||
-      (video && video.closest('.html5-video-player')) || document.body;
-    if (!osdEl) {
-      osdEl = document.createElement('div');
-      osdEl.id = 'yt-autozoom-osd';
-      Object.assign(osdEl.style, {
-        position: 'absolute', top: '8%', left: '50%', transform: 'translateX(-50%)',
-        padding: '8px 18px', background: 'rgba(0,0,0,.75)', color: '#fff',
-        font: '600 18px system-ui, sans-serif', borderRadius: '8px', zIndex: '2147483647',
-        pointerEvents: 'none', transition: 'opacity .25s', opacity: '0',
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message && message.type === 'redetect') {
+      resetDetection();
+      clearTransform();
+      sendResponse({ ok: true });
+      return;
+    }
+    if (message && message.type === 'status') {
+      sendResponse({
+        locked,
+        hasVideo: !!video,
+        bars: detected,
+        blocked: failed,
+        fullscreen: isFullscreen(),
+        diag,
+        mode: cfg.mode
       });
     }
-    if (osdEl.parentElement !== host) host.appendChild(osdEl);
-    osdEl.textContent = text;
-    osdEl.style.opacity = '1';
+  });
+
+  /* ---------- Indicador en pantalla y atajo Bloq Mayús ---------- */
+  let osdElement = null;
+  let osdTimer = null;
+
+  function showOsd(text) {
+    const host =
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      (video && video.closest('.html5-video-player')) ||
+      document.body;
+    if (!osdElement) {
+      osdElement = document.createElement('div');
+      osdElement.id = 'yt-autozoom-osd';
+      Object.assign(osdElement.style, {
+        position: 'absolute',
+        top: '8%',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        padding: '8px 18px',
+        background: 'rgba(0,0,0,.75)',
+        color: '#fff',
+        font: '600 18px system-ui, sans-serif',
+        borderRadius: '8px',
+        zIndex: '2147483647',
+        pointerEvents: 'none',
+        transition: 'opacity .25s',
+        opacity: '0'
+      });
+    }
+    if (osdElement.parentElement !== host) host.appendChild(osdElement);
+    osdElement.textContent = text;
+    osdElement.style.opacity = '1';
     clearTimeout(osdTimer);
-    osdTimer = setTimeout(() => { osdEl.style.opacity = '0'; }, 1200);
+    osdTimer = setTimeout(() => { osdElement.style.opacity = '0'; }, 1200);
   }
 
   function cycleMode() {
     let { enabled, mode } = cfg;
-    if (!enabled) { enabled = true; mode = 'zoom'; }
-    else if (mode === 'zoom') mode = 'stretch';
-    else if (mode === 'stretch') mode = 'fit';
-    else enabled = false;
-
-    cfg.enabled = enabled; cfg.mode = mode;
-    guardarEstado({ enabled, mode });
-    if (enabled) render(); else clearTransform();
+    if (!enabled) {
+      enabled = true;
+      mode = 'zoom';
+    } else if (mode === 'zoom') {
+      mode = 'stretch';
+    } else if (mode === 'stretch') {
+      mode = 'fit';
+    } else {
+      enabled = false;
+    }
+    cfg.enabled = enabled;
+    cfg.mode = mode;
+    saveState({ enabled, mode });
+    if (enabled) render();
+    else clearTransform();
     updateButton();
-    osd(enabled ? LABELS[mode] : 'Desactivado');
+    showOsd(enabled ? LABELS[mode] : 'Desactivado');
   }
 
-
-  /* ---------- Botón en la barra de controles del reproductor ---------- */
+  /* ---------- Botón en la barra de controles de YouTube ---------- */
   const ICONS = {
-    zoom:    '<path d="M9 14v-4h4M23 10h4v4M27 22v4h-4M13 26H9v-4"/><rect x="14.5" y="14.5" width="7" height="7" rx="1"/>',
+    zoom: '<path d="M9 14v-4h4M23 10h4v4M27 22v4h-4M13 26H9v-4"/><rect x="14.5" y="14.5" width="7" height="7" rx="1"/>',
     stretch: '<path d="M7 18h22M12 13l-5 5 5 5M24 13l5 5-5 5"/>',
-    fit:     '<rect x="7.5" y="10.5" width="21" height="15" rx="2"/><rect x="13" y="15" width="10" height="6" rx="1"/>',
-    off:     '<path d="M9 14v-4h4M23 10h4v4M27 22v4h-4M13 26H9v-4"/><path d="M8 8l20 20"/>',
+    fit: '<rect x="7.5" y="10.5" width="21" height="15" rx="2"/><rect x="13" y="15" width="10" height="6" rx="1"/>',
+    off: '<path d="M9 14v-4h4M23 10h4v4M27 22v4h-4M13 26H9v-4"/><path d="M8 8l20 20"/>'
   };
-  let btnEl = null;
+  let playerButton = null;
 
   function updateButton() {
-    if (!btnEl) return;
+    if (!playerButton) return;
     const key = cfg.enabled ? cfg.mode : 'off';
-    btnEl.dataset.mode = key;
-    btnEl.firstChild.innerHTML = ICONS[key] || ICONS.zoom;
-    btnEl.style.opacity = cfg.enabled ? '1' : '.5';
+    playerButton.dataset.mode = key;
+    playerButton.firstChild.innerHTML = ICONS[key] || ICONS.zoom;
+    playerButton.style.opacity = cfg.enabled ? '1' : '.5';
     const name = cfg.enabled ? LABELS[cfg.mode] : 'Desactivado';
-    const tip = `Auto Zoom: ${name} (clic o Bloq Mayús para cambiar)`;
-    btnEl.title = tip;
-    btnEl.setAttribute('aria-label', tip);
+    const tooltip = `Auto Zoom: ${name} (clic o Bloq Mayús para cambiar)`;
+    playerButton.title = tooltip;
+    playerButton.setAttribute('aria-label', tooltip);
   }
 
   function ensureButton() {
-    const rc = document.querySelector('.ytp-right-controls');
-    if (!rc) return;
-    if (btnEl && btnEl.isConnected) return;
+    const controls = document.querySelector('.ytp-right-controls');
+    if (!controls) return;
+    if (playerButton && playerButton.isConnected) return;
 
-    btnEl = document.createElement('button');
-    btnEl.id = 'ytaz-btn';
-    btnEl.className = 'ytp-button';
-    btnEl.type = 'button';
-    btnEl.style.cssText = 'background:none;border:0;padding:0 2px;width:48px;height:100%;max-height:48px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;vertical-align:top;';
-    btnEl.innerHTML = '<svg viewBox="0 0 36 36" style="width:100%;height:100%;max-height:48px" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg>';
-    const stop = e => e.stopPropagation();
-    btnEl.addEventListener('mousedown', stop);
-    btnEl.addEventListener('dblclick', stop);
-    btnEl.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); cycleMode(); btnEl.blur(); });
+    playerButton = document.createElement('button');
+    playerButton.id = 'ytaz-btn';
+    playerButton.className = 'ytp-button';
+    playerButton.type = 'button';
+    playerButton.style.cssText =
+      'background:none;border:0;padding:0 2px;width:48px;height:100%;max-height:48px;' +
+      'cursor:pointer;display:inline-flex;align-items:center;justify-content:center;vertical-align:top;';
+    playerButton.innerHTML =
+      '<svg viewBox="0 0 36 36" style="width:100%;height:100%;max-height:48px" fill="none" ' +
+      'stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg>';
+    const stop = event => event.stopPropagation();
+    playerButton.addEventListener('mousedown', stop);
+    playerButton.addEventListener('dblclick', stop);
+    playerButton.addEventListener('click', event => {
+      event.stopPropagation();
+      event.preventDefault();
+      cycleMode();
+      playerButton.blur();
+    });
 
-    const holder = rc.querySelector('.ytp-right-controls-left') || rc;
-    const ref = holder.querySelector('.ytp-settings-button');
-    if (ref) ref.before(btnEl); else holder.prepend(btnEl);
+    const holder = controls.querySelector('.ytp-right-controls-left') || controls;
+    const reference = holder.querySelector('.ytp-settings-button');
+    if (reference) reference.before(playerButton);
+    else holder.prepend(playerButton);
     updateButton();
   }
 
-  // En Windows/Linux Bloq Mayús genera keydown+keyup en cada pulsación;
-  // en macOS solo keydown al activarlo y solo keyup al desactivarlo.
   const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
-  function onKey(e) {
-    if (e.code !== 'CapsLock' && e.key !== 'CapsLock') return;
-    if (e.type === 'keydown' && e.repeat) return;
-    if (e.type === 'keyup' && !isMac) return;
+  function onCapsLock(event) {
+    if (event.code !== 'CapsLock' && event.key !== 'CapsLock') return;
+    if (event.type === 'keydown' && event.repeat) return;
+    if (event.type === 'keyup' && !isMac) return;
     if (!isFullscreen()) return;
     cycleMode();
   }
-  window.addEventListener('keydown', onKey, true);
-  window.addEventListener('keyup', onKey, true);
-
+  window.addEventListener('keydown', onCapsLock, true);
+  window.addEventListener('keyup', onCapsLock, true);
   window.addEventListener('resize', render);
-  const onFs = () => { if (!isFullscreen()) clearTransform(); setTimeout(render, 150); };
-  document.addEventListener('fullscreenchange', onFs);
-  document.addEventListener('webkitfullscreenchange', onFs);
+
+  const onFullscreenChange = () => {
+    if (!isFullscreen()) clearTransform();
+    setTimeout(render, 150);
+  };
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
   window.addEventListener('yt-navigate-finish', () => { signature = ''; });
   document.addEventListener('yt-navigate-finish', () => { signature = ''; });
 
-  /* ---------- Puente bidireccional con SerchTube (postMessage) ----------
-     SerchTube reproduce YouTube en un iframe y no puede tocar el <video> ni el
-     popup de la extension, pero si puede enviar postMessage al iframe. Aqui se
-     atienden esas ordenes y se responde con el estado real, para que el boton
-     "Auto Zoom" de la barra inferior de SerchTube conmute los tres modos. */
-  const BRIDGE_IN = 'serchtube-autozoom';
-  const BRIDGE_OUT = 'serchtube-autozoom-status';
-  const SOURCE_IN = 'serchtube';
-  const SOURCE_OUT = 'yt-autozoom';
-
+  /* ---------- Puente bidireccional con SerchTube ---------- */
   function bridgeStatus() {
     let version = 'desconocida';
     try { version = chrome.runtime.getManifest().version; } catch (_) {}
@@ -445,24 +565,25 @@
   }
 
   function bridgeReply(target) {
-    const win = (target && target !== window) ? target : window.parent;
-    try { win.postMessage(bridgeStatus(), '*'); } catch (_) {}
+    const windowTarget = target && target !== window ? target : window.parent;
+    try { windowTarget.postMessage(bridgeStatus(), '*'); } catch (_) {}
     updateButton();
   }
 
-  /* ---------- Integración Nativa con "Más vídeos" y Cola de Reproducción ---------- */
+  /* ---------- Miniaturas y sugerencias para la cola de SerchTube ---------- */
   let lastReportedVideoId = '';
   let lastMoreVideosSignature = '';
 
-  const DURATION_ONLY_RX = /^\s*(?:(?:\d{1,2}:)?\d{1,2}:\d{2}|\d+:\d+)\s*$/;
-  const PLACEHOLDER_TITLE_RX = /^(?:cancion|canción|video|audio|youtube|artista|artist|musica|música|track|cancion de la lista|canción de la lista|cancion recomendada|canción recomendada|cancion sugerida|canción sugerida)$/i;
+  const DURATION_ONLY = /^\s*(?:(?:\d{1,2}:)?\d{1,2}:\d{2}|\d+:\d+)\s*$/;
+  const PLACEHOLDER_TITLE =
+    /^(?:canción|cancion|video|audio|youtube|artista|artist|música|musica|track|cancion de la lista|canción de la lista|cancion recomendada|canción recomendada|cancion sugerida|canción sugerida)$/i;
 
   function normalizeText(value) {
     return (value || '').replace(/\s+/g, ' ').trim();
   }
 
   function isDurationText(value) {
-    return DURATION_ONLY_RX.test(normalizeText(value));
+    return DURATION_ONLY.test(normalizeText(value));
   }
 
   function isPlaceholderTitle(value) {
@@ -470,10 +591,10 @@
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    return !plain || PLACEHOLDER_TITLE_RX.test(plain);
+    return !plain || PLACEHOLDER_TITLE.test(plain);
   }
 
-  function extractDuration(el) {
+  function extractDuration(element) {
     const selectors = [
       '.ytp-pause-overlay-duration',
       '.ytp-suggestion-duration',
@@ -481,15 +602,15 @@
       '[class*="duration"]'
     ];
     for (const selector of selectors) {
-      const node = el.querySelector(selector);
+      const node = element.querySelector(selector);
       const text = normalizeText(node && node.textContent);
       if (isDurationText(text)) return text;
     }
     return '';
   }
 
-  function extractTitle(el) {
-    const titleSelectors = [
+  function extractTitle(element) {
+    const selectors = [
       '.ytp-suggestion-title',
       '.ytp-pause-overlay-title',
       '#video-title',
@@ -497,19 +618,18 @@
       '[class*="suggestion-title"]',
       '[class*="video-title"]'
     ];
-    for (const selector of titleSelectors) {
-      const node = el.querySelector(selector);
+    for (const selector of selectors) {
+      const node = element.querySelector(selector);
       const text = normalizeText(node && node.textContent);
       if (text && !isDurationText(text) && !isPlaceholderTitle(text)) return text;
     }
 
-    // aria-label / title / alt pueden venir como "Título - 4:04 de Autor".
-    const labelCandidates = [
-      el.getAttribute('aria-label'),
-      el.getAttribute('title'),
-      el.querySelector('img')?.getAttribute('alt')
+    const labels = [
+      element.getAttribute('aria-label'),
+      element.getAttribute('title'),
+      element.querySelector('img')?.getAttribute('alt')
     ];
-    for (const raw of labelCandidates) {
+    for (const raw of labels) {
       let text = normalizeText(raw);
       if (!text) continue;
       text = text
@@ -519,8 +639,7 @@
       if (text && !isDurationText(text) && !isPlaceholderTitle(text)) return text;
     }
 
-    // Último recurso: nodos de texto cortos, descartando siempre duraciones.
-    const nodes = el.querySelectorAll('span, div, h3, h4, p, yt-formatted-string');
+    const nodes = element.querySelectorAll('span, div, h3, h4, p, yt-formatted-string');
     let best = '';
     for (const node of nodes) {
       if (node.children && node.children.length > 0) continue;
@@ -532,7 +651,7 @@
     return best;
   }
 
-  function extractArtist(el) {
+  function extractArtist(element) {
     const selectors = [
       '.ytp-suggestion-author',
       '.ytp-pause-overlay-channel',
@@ -541,10 +660,13 @@
       '[class*="byline"]'
     ];
     for (const selector of selectors) {
-      const node = el.querySelector(selector);
-      let text = normalizeText(node && node.textContent);
-      text = text.replace(/^(?:de|by)\s+/i, '').trim();
-      if (text && !isDurationText(text) && !/^(?:youtube|ver|watch|reproducir)$/i.test(text)) return text;
+      const node = element.querySelector(selector);
+      const text = normalizeText(node && node.textContent)
+        .replace(/^(?:de|by)\s+/i, '')
+        .trim();
+      if (text && !isDurationText(text) && !/^(?:youtube|ver|watch|reproducir)$/i.test(text)) {
+        return text;
+      }
     }
     return '';
   }
@@ -553,14 +675,12 @@
     try {
       const items = [];
       const seenIds = new Set();
-      const moviePlayer = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+      const moviePlayer = getPlayer();
+      const currentVideoData =
+        typeof moviePlayer?.getVideoData === 'function' ? moviePlayer.getVideoData() : null;
+      const currentId = currentVideoData?.video_id || '';
+      if (currentId) seenIds.add(currentId);
 
-      // 1. Obtener ID del video actual
-      const currentVideoData = (typeof moviePlayer?.getVideoData === 'function') ? moviePlayer.getVideoData() : null;
-      const currentVid = currentVideoData?.video_id || '';
-      if (currentVid) seenIds.add(currentVid);
-
-      // 2. Extraer enlaces nativos de "Más vídeos" / Pause Overlay / Sugerencias de YouTube
       const selectors = [
         '.ytp-pause-overlay a',
         '.ytp-suggestions a',
@@ -569,160 +689,144 @@
         '.ytp-expand-pause-overlay a',
         'a[href*="watch?v="]'
       ];
-      const linkElements = document.querySelectorAll(selectors.join(', '));
-
-      linkElements.forEach(el => {
-        let vid = el.getAttribute('data-vid') || '';
-        const href = el.getAttribute('href') || '';
-        if (!vid && href) {
+      const links = document.querySelectorAll(selectors.join(', '));
+      links.forEach(element => {
+        let id = element.getAttribute('data-vid') || '';
+        const href = element.getAttribute('href') || '';
+        if (!id && href) {
           const match = href.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
-          if (match) vid = match[1];
+          if (match) id = match[1];
         }
-        if (!vid || seenIds.has(vid)) return;
+        if (!id || seenIds.has(id)) return;
 
-        const title = extractTitle(el);
-        const artist = extractArtist(el);
-        const imgEl = el.querySelector('img');
-        const thumbnail = imgEl?.src || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-
-        seenIds.add(vid);
+        const title = extractTitle(element);
+        const artist = extractArtist(element);
+        const image = element.querySelector('img');
+        seenIds.add(id);
         items.push({
-          id: vid,
-          // Si no se pudo leer un nombre real, se envía vacío: SerchTube lo
-          // resuelve por ID. Nunca se manda la duración como título.
+          id,
+          // Si no hay un nombre real, se envía vacío para que SerchTube lo
+          // resuelva por ID. Nunca se manda la duración como título.
           title: isDurationText(title) || isPlaceholderTitle(title) ? '' : title,
           artist,
-          thumbnail,
-          duration: extractDuration(el)
+          thumbnail: image?.src || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+          duration: extractDuration(element)
         });
       });
 
-      // 3. Si YouTube tiene cargada una playlist/mix interna en el player
       if (typeof moviePlayer?.getPlaylist === 'function') {
-        const pl = moviePlayer.getPlaylist();
-        if (Array.isArray(pl)) {
-          pl.forEach(id => {
-            if (id && !seenIds.has(id)) {
-              seenIds.add(id);
-              items.push({
-                id,
-                title: '',
-                artist: '',
-                thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-                duration: ''
-              });
-            }
-          });
+        const playlist = moviePlayer.getPlaylist();
+        if (Array.isArray(playlist)) {
+          for (const id of playlist) {
+            if (!id || seenIds.has(id)) continue;
+            seenIds.add(id);
+            items.push({
+              id,
+              title: '',
+              artist: '',
+              thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+              duration: ''
+            });
+          }
         }
       }
 
-      // Si cambiaron los IDs o los títulos, enviar a SerchTube (no solo el número:
-      // así una reparación de título también se propaga).
-      const signature = items.map(item => `${item.id}:${item.title}:${item.duration}`).join('|');
-      if (items.length > 0 && signature !== lastMoreVideosSignature) {
-        lastMoreVideosSignature = signature;
+      const nextSignature = items
+        .map(item => `${item.id}:${item.title}:${item.duration}`)
+        .join('|');
+      if (items.length > 0 && nextSignature !== lastMoreVideosSignature) {
+        lastMoreVideosSignature = nextSignature;
         try {
           window.parent.postMessage({
             source: SOURCE_OUT,
             type: 'serchtube-more-videos',
-            videoId: currentVid,
+            videoId: currentId,
             items
           }, '*');
         } catch (_) {}
       }
-
       return items;
-    } catch (err) {
+    } catch (_) {
       return [];
     }
   }
 
-  // Vigilante periódico de video activo y cambios en "Más vídeos"
+  // Vigilante periódico del vídeo activo y de las sugerencias de YouTube.
   setInterval(() => {
     try {
-      const moviePlayer = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+      const moviePlayer = getPlayer();
       if (typeof moviePlayer?.getVideoData === 'function') {
-        const vData = moviePlayer.getVideoData();
-        const vid = vData?.video_id || '';
-        if (vid && vid !== lastReportedVideoId) {
-          lastReportedVideoId = vid;
+        const videoData = moviePlayer.getVideoData();
+        const id = videoData?.video_id || '';
+        if (id && id !== lastReportedVideoId) {
+          lastReportedVideoId = id;
           window.parent.postMessage({
             source: SOURCE_OUT,
             type: 'serchtube-video-changed',
-            videoId: vid,
-            title: vData.title || '',
-            artist: vData.author || ''
+            videoId: id,
+            title: videoData.title || '',
+            artist: videoData.author || ''
           }, '*');
           lastMoreVideosSignature = '';
           setTimeout(extractMoreVideos, 1200);
         }
       }
-      // Escanear "Más vídeos" si hay elementos en el DOM
       extractMoreVideos();
     } catch (_) {}
   }, 1800);
 
-  window.addEventListener('message', (event) => {
-    const d = event.data;
-    if (!d || typeof d !== 'object' || d.source !== SOURCE_IN || d.type !== BRIDGE_IN) return;
+  window.addEventListener('message', event => {
+    const message = event.data;
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      message.source !== SOURCE_IN ||
+      message.type !== BRIDGE_IN
+    ) {
+      return;
+    }
     const reply = () => bridgeReply(event.source);
-    const moviePlayer = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+    const moviePlayer = getPlayer();
 
-    switch (d.action) {
+    switch (message.action) {
       case 'status':
         reply();
         extractMoreVideos();
         return;
-
       case 'get-more-videos':
         extractMoreVideos();
         return;
-
       case 'next-video':
         try {
-          if (typeof moviePlayer?.nextVideo === 'function') {
-            moviePlayer.nextVideo();
-          } else {
-            const nextBtn = document.querySelector('.ytp-next-button');
-            if (nextBtn) nextBtn.click();
-          }
+          if (typeof moviePlayer?.nextVideo === 'function') moviePlayer.nextVideo();
+          else document.querySelector('.ytp-next-button')?.click();
         } catch (_) {}
         return;
-
       case 'previous-video':
         try {
-          if (typeof moviePlayer?.previousVideo === 'function') {
-            moviePlayer.previousVideo();
-          } else {
-            const prevBtn = document.querySelector('.ytp-prev-button');
-            if (prevBtn) prevBtn.click();
-          }
+          if (typeof moviePlayer?.previousVideo === 'function') moviePlayer.previousVideo();
+          else document.querySelector('.ytp-prev-button')?.click();
         } catch (_) {}
         return;
-
       case 'play-video-id':
-        if (d.videoId && typeof moviePlayer?.loadVideoById === 'function') {
-          try {
-            moviePlayer.loadVideoById(d.videoId);
-          } catch (_) {}
+        if (message.videoId && typeof moviePlayer?.loadVideoById === 'function') {
+          try { moviePlayer.loadVideoById(message.videoId); } catch (_) {}
         }
         return;
-
       case 'set-active':
-        // Orden suave: el padre indica que quiere que la extension actue.
-        forcedActive = d.active !== false;
-        if (cfg.enabled) render(); else clearTransform();
+        forcedActive = message.active !== false;
+        if (cfg.enabled) render();
+        else clearTransform();
         reply();
         return;
-
       case 'set':
-        forcedActive = d.active !== false;
-        if (typeof d.enabled === 'boolean') cfg.enabled = d.enabled;
-        if (d.mode && LABELS[d.mode]) cfg.mode = d.mode;
-        if (typeof d.strength === 'number') cfg.strength = d.strength;
-        if (typeof d.maxZoom === 'number') cfg.maxZoom = d.maxZoom;
-        if (typeof d.threshold === 'number') cfg.threshold = d.threshold;
-        guardarEstado({
+        forcedActive = message.active !== false;
+        if (typeof message.enabled === 'boolean') cfg.enabled = message.enabled;
+        if (message.mode && LABELS[message.mode]) cfg.mode = message.mode;
+        if (typeof message.strength === 'number') cfg.strength = message.strength;
+        if (typeof message.maxZoom === 'number') cfg.maxZoom = message.maxZoom;
+        if (typeof message.threshold === 'number') cfg.threshold = message.threshold;
+        saveState({
           enabled: cfg.enabled,
           mode: cfg.mode,
           strength: cfg.strength,
@@ -730,27 +834,25 @@
           threshold: cfg.threshold
         });
         resetDetection();
-        if (cfg.enabled) render(); else clearTransform();
+        if (cfg.enabled) render();
+        else clearTransform();
         reply();
         return;
-
       case 'cycle':
         cycleMode();
         reply();
         return;
-
       case 'redetect':
         resetDetection();
         clearTransform();
         reply();
         return;
-
       default:
         return;
     }
   });
 
-  // Aviso espontaneo al abrirse, para que SerchTube sepa que la extension esta viva.
+  // Aviso espontáneo para que SerchTube sepa que la extensión está viva.
   try {
     window.parent.postMessage(bridgeStatus(), '*');
     setTimeout(extractMoreVideos, 1500);

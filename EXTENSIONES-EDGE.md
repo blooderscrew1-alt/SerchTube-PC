@@ -88,8 +88,8 @@ Pasa el ratón por encima: el tooltip se **autodiagnostica**, no hay que adivina
 
 | Lo que dice el tooltip | Significado |
 | --- | --- |
-| `Estado: conectada (v1.8.0)` | El puente funciona; el vídeo ya se está transformando. |
-| `Estado: SIN RESPUESTA` | La extensión no contesta. **Causa habitual: Edge sigue con la 1.7.0 cargada** (ver punto 4). |
+| `Estado: conectada (v2.0.0)` | El puente funciona; el vídeo ya se está transformando. |
+| `Estado: SIN RESPUESTA` | La extensión no contesta. Cierra el navegador por completo y vuelve a iniciar SerchTube (ver punto 4). |
 | `Deteccion: barras ↑0% ↓0% ←13% →13%` | Barras negras medidas en el fotograma actual. |
 
 ---
@@ -97,17 +97,32 @@ Pasa el ratón por encima: el tooltip se **autodiagnostica**, no hay que adivina
 ## 4. La extensión ya viene con el proyecto
 
 La extensión está versionada en el repositorio, en `extensions/yt-blackbars/`, y
-**el lanzador la carga automáticamente** si el navegador no la tiene instalada:
+**el lanzador la incluye por defecto**. No hace falta descargarla ni instalarla a mano:
 
 ```
 Iniciar SerchTube.bat
-  -> si la extensión no está instalada:  --load-extension=<repo>\extensions\yt-blackbars
-  -> si ya está instalada:               no se toca (evita duplicarla)
+  -> si no hay una copia descomprimida válida en ese navegador:
+       --disable-features=DisableLoadExtensionCommandLineSwitch
+       --load-extension=<repo>\extensions\yt-blackbars
+  -> si ya está instalada en el perfil: no se toca (evita duplicarla)
 ```
+
+El primer modificador es necesario desde Chromium 137 (Edge, Chrome y Brave
+modernos), que empezó a ignorar `--load-extension` en builds oficiales. El
+lanzador lo añade solo cuando toca cargar la extensión del proyecto. Además,
+si el navegador estaba abierto únicamente en segundo plano, cierra esos procesos
+para que el arranque nuevo acepte los flags. Si tienes ventanas visibles de ese
+navegador, el lanzador te avisa: ciérralo por completo y vuelve a iniciar
+SerchTube para que Auto Zoom quede activo.
 
 Es decir, en un PC nuevo **no hay que instalar nada a mano**: basta con ejecutar
 `Iniciar SerchTube.bat`. Si quieres desactivar esa carga automática, usa
 `Iniciar SerchTube.bat -SinExtensionPropia`.
+
+La versión incluida es la **2.0.0**. Además del Auto Zoom y su puente, mantiene
+la integración con la cola de SerchTube: notifica cambios de vídeo y sugerencias
+de «Más vídeos». La carpeta incluye su propio `README.md` y un `package.json`
+con `npm run check` para validar la sintaxis.
 
 ### Instalarla de forma permanente (opcional)
 
@@ -120,7 +135,7 @@ Si prefieres tenerla instalada de verdad en tu perfil:
 4. Si ya la tenías cargada desde otra carpeta, pulsa **Recargar** en su tarjeta
    para que Edge lea el `content.js` nuevo.
 
-> La versión con el puente es la **1.8.0**. Puedes comprobarla en la tarjeta de
+> La versión con el puente es la **2.0.0**. Puedes comprobarla en la tarjeta de
 > la extensión dentro de `edge://extensions`.
 
 > **Edge NO relee una extensión descomprimida** cuando cambian sus archivos en el
@@ -134,8 +149,8 @@ Si prefieres tenerla instalada de verdad en tu perfil:
 
 | Síntoma | Qué hacer |
 | --- | --- |
-| Punto ámbar en el botón Auto Zoom | `edge://extensions` → **Recargar** en YouTube Auto Zoom. Si no aparece ahí, cierra Edge por completo y vuelve a lanzar `Iniciar SerchTube.bat` (carga la del proyecto sola). |
-| El tooltip dice **«conectada (v1.8.0)»** pero el vídeo no cambia | El vídeo ya llena su reproductor: esta extensión solo quita barras negras. Prueba con un vídeo con barras (4:3 o scope), o cambia a **Estirar**/**Zoom**. |
+| Punto ámbar en el botón Auto Zoom | Cierra el navegador por completo y vuelve a lanzar `Iniciar SerchTube.bat`; carga la extensión del proyecto sola. Si tenías una copia antigua cargada a mano, bórrala o recárgala en la página de extensiones. |
+| El tooltip dice **«conectada (v2.0.0)»** pero el vídeo no cambia | El vídeo ya llena su reproductor: esta extensión solo quita barras negras. Prueba con un vídeo con barras (4:3 o scope), o cambia a **Estirar**/**Zoom**. |
 | No pasa nada y el vídeo está dentro de SerchTube | Pasa el ratón por el botón y mira la línea *Estado:*. Si está conectada, el puente funciona. |
 | El QR del mando remoto desaparece | Corregido: era una regla CSS de cursor inactivo. Si lo sigues viendo, recarga sin caché (`Ctrl` + `Shift` + `R`). |
 

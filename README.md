@@ -288,6 +288,12 @@ El lanzador ([scripts/start-serchtube.ps1](scripts/start-serchtube.ps1)):
 4. Si la ventana de la app ya está abierta, la trae al frente y **no abre otra**,
    así que puedes ejecutarlo cuantas veces quieras (arranque de Windows, doble
    clic, script propio).
+   La extensión propia **YouTube Auto Zoom - Barras negras** (incluida en
+   `extensions/yt-blackbars/`) se carga por defecto si el navegador no tiene ya
+   una copia válida; en versiones modernas de Edge/Chrome/Brave el lanzador añade
+   el modificador necesario para que la carga local siga funcionando. Si el
+   navegador solo estaba en segundo plano, reinicia esos procesos para aplicarla;
+   si tiene ventanas visibles, avisa para que lo cierres y vuelvas a iniciar.
 5. En el **arranque automático de Windows** cierra todas las ventanas del
    navegador elegido (Edge por defecto), aunque hayan quedado restauradas de la
    sesión anterior, y abre **una sola ventana de SerchTube**. Esto evita que dos
@@ -328,6 +334,8 @@ Opciones:
   (modo kiosco). Con `-RepararPerfil` (o `Reparar perfil de Edge.bat`) se aparta el
   perfil dedicado y se crea uno limpio.
 - `-SinNavegador` → solo comprueba/arranca el servidor, sin abrir el navegador.
+- `-SinExtensionPropia` → no cargar Auto Zoom; solo hace falta si prefieres
+  instalar tus extensiones a mano.
 - `-SinAutoInicio` / `-QuitarAutoInicio` → no registrar / quitar del autoinicio.
 - `-Puerto 3000`, `-PerfilEdge <ruta>`, `-EsperaServidor <segundos>`,
   `-RetardoSegundos <segundos>`.

@@ -1,0 +1,9 @@
+{
+  "name": "serchtube-youtube-autozoom",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Extensión incluida en SerchTube para eliminar las barras negras de YouTube.",
+  "scripts": {
+    "check": "node --check content.js && node --check popup.js"
+  }
+}

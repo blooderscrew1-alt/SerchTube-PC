@@ -5,8 +5,9 @@ import { Crop, MoveHorizontal, Frame, PowerOff } from 'lucide-react';
  * Boton discreto "Auto Zoom" (solo icono) de la barra de informacion inferior,
  * colocado junto al boton de redimensionar/posicionar elementos.
  *
- * Puente entre SerchTube y la extension de Edge "YouTube Auto Zoom - Barras
- * negras" (carpeta extensions/yt-blackbars de este repositorio).
+ * Puente entre SerchTube y la extension incluida "YouTube Auto Zoom - Barras
+ * negras" (carpeta extensions/yt-blackbars de este repositorio). El lanzador
+ * la carga por defecto; no hace falta instalarla a mano.
  *
  * Por que hace falta un puente:
  *  - SerchTube reproduce YouTube dentro de un <iframe> de youtube.com.
@@ -20,8 +21,8 @@ import { Crop, MoveHorizontal, Frame, PowerOff } from 'lucide-react';
  * Controles:
  *  - Clic izquierdo: conmuta Zoom -> Estirar -> Ajustar -> Desactivado.
  *  - Clic derecho: vuelve a analizar las barras negras del video actual.
- *  - El punto ambar avisa de que la extension no responde (hay que recargarla
- *    en edge://extensions): es el fallo mas habitual.
+ *  - El punto ambar avisa de que la extension incluida no responde; normalmente
+ *    basta con cerrar el navegador por completo y volver a iniciar SerchTube.
  */
 
 export type AutoZoomMode = 'zoom' | 'stretch' | 'fit';
@@ -38,7 +39,7 @@ const SOURCE_OUT = 'yt-autozoom';
 const IFRAME_ID = 'yt-player-iframe';
 
 /** Version minima de la extension que entiende el puente. */
-const BRIDGE_MIN_VERSION = '1.8.0';
+const BRIDGE_MIN_VERSION = '2.0.0';
 /** Tiempo sin respuesta tras el cual se avisa de que no hay extension. */
 const SIN_RESPUESTA_MS = 6000;
 /** Margen tras una accion del usuario en el que se ignoran los sondeos. */
@@ -71,7 +72,7 @@ function persistState(state: AutoZoomState) {
   }
 }
 
-/** Compara versiones tipo "1.8.0" >= "1.8.0". */
+/** Compara versiones tipo "2.0.0" >= "2.0.0". */
 function versionSuficiente(version: string | null): boolean {
   if (!version) return false;
   const a = version.split('.').map((n) => parseInt(n, 10) || 0);
@@ -233,14 +234,14 @@ export const AutoZoomModeButton: React.FC<AutoZoomModeButtonProps> = ({
     `Auto Zoom: ${info.label}`,
     info.hint,
     '',
-    'Extension: YouTube Auto Zoom - Barras negras',
+    'Extensión incluida: YouTube Auto Zoom - Barras negras',
     `Estado: ${estado === 'conectada' ? `conectada (v${version})` : sinRespuesta ? 'SIN RESPUESTA' : 'comprobando...'}`,
     `Deteccion: ${detalleBarras}`,
     '',
     'Clic: Zoom -> Estirar -> Ajustar -> Desactivado',
     'Clic derecho: redetectar las barras de este video',
     sinRespuesta
-      ? '\nLa extension no responde. Lo mas probable: Edge sigue con la 1.7.0 cargada.\nAbre edge://extensions y pulsa "Recargar" (debe quedar en 1.8.0).'
+      ? '\nLa extensión incluida no responde. Cierra el navegador por completo y vuelve a abrir SerchTube con "Iniciar SerchTube.bat".'
       : ''
   ]
     .filter(Boolean)
