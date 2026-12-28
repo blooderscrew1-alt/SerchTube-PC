@@ -133,6 +133,9 @@ La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
 1. En el PC instala **VB-Cable** (gratuito, requiere administrador): https://vb-audio.com/Cable
    Windows mostrará el micrófono virtual **"CABLE Output"**.
 2. Instala el APK en el teléfono y conéctalo al PC (Wi-Fi o QR de emparejamiento).
+   También puedes abrir en SerchTube **Ajustes → “App Android: Micrófono Satélite (APK por QR)”**
+   y escanear el QR con la cámara del teléfono: descarga el APK directamente desde GitHub
+   (esa sección también muestra el enlace de VB-Cable y los pasos de instalación).
 3. En Ajustes de la app activa **"Micrófono directo del teléfono"**.
 4. Cuando el teléfono oiga la palabra clave (por defecto *"Música"*), enviará el audio PCM
    (16 kHz mono) por el WebSocket al PC; el servidor lo reproduce en **"CABLE Input"** y

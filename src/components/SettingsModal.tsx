@@ -27,6 +27,7 @@ import {
 import { SpeechConfig, SpeechService } from '../services/speechService';
 import { AudioEngine } from '../services/audioEngine';
 import BluetoothMonitorPanel from './BluetoothMonitorPanel';
+import { MicClientDownloadCard } from './MicClientDownloadCard';
 import { NEURAL_VOICES, NEURAL_VOICE_GROUPS, DEFAULT_NEURAL_VOICE, isNeuralTtsSupported, getNeuralProvider, subscribeNeuralProvider } from '../services/neuralTts';
 import { VIDEO_QUALITY_OPTIONS, PLAYBACK_SPEED_OPTIONS, getQualityOption } from '../utils/quality';
 import { extractYouTubeId, getYouTubeWatchUrl, getYouTubeThumbnail } from '../utils/youtube';
@@ -75,7 +76,8 @@ import {
   Copy,
   FileCode,
   Rocket,
-  Headphones
+  Headphones,
+  Smartphone
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -299,6 +301,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
       voice_personality: true,
       audio_ducking: true,
       satellite_mic_only: true,
+      android_mic_client: true,
       bluetooth_monitor: true,
       equalizer: true,
       auto_volume: true,
@@ -2663,6 +2666,23 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                 />
               </button>
             </div>
+          </CollapsibleSection>
+
+          {/* Seccion: App Android satelite — descarga del APK por QR desde GitHub */}
+          <CollapsibleSection
+            id="android_mic_client"
+            title="App Android: Micrófono Satélite (APK por QR)"
+            icon={<Smartphone size={16} />}
+            summary="Escanea un QR con el teléfono para descargar Serch Mic Client desde GitHub. Con VB-Cable en el PC, el teléfono funciona como un micrófono inalámbrico más."
+            badge={
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 font-mono border border-red-500/30 font-bold">
+                APK · QR
+              </span>
+            }
+            isExpanded={!!expandedSections['android_mic_client']}
+            onToggle={() => toggleSection('android_mic_client')}
+          >
+            <MicClientDownloadCard />
           </CollapsibleSection>
 
           {/* Seccion: Iniciar con Windows (autoinicio al encender la PC) — siempre visible */}
