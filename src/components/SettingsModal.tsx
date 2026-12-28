@@ -162,13 +162,13 @@ interface CollapsibleSectionProps {
   onToggle: () => void;
   gradient?: string;
   borderColor?: string;
-  /** Modo cuadícula: cuadro compacto con solo icono, título y descripción breve. */
+  /** Modo cuadrícula: cuadro compacto con solo icono, título y descripción breve. */
   compact?: boolean;
   children: React.ReactNode;
 }
 
 /**
- * Resumen breve para el modo cuadícula: se queda con la primera idea del texto
+ * Resumen breve para el modo cuadrícula: se queda con la primera idea del texto
  * (antes del primer punto o viñeta) y lo recorta, para que el cuadro quepa poco.
  */
 function shortSectionSummary(summary: string): string {
@@ -195,18 +195,21 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   compact = false,
   children
 }) => {
-  // ─── Modo cuadícula: cuadro compacto (icono + título + descripción breve) ───
+  // ─── Modo cuadrícula: cuadro compacto (icono + título + descripción breve) ───
   if (compact) {
     return (
       <div
+        data-section-id={id}
+        style={{ backgroundColor: '#111017' }}
         className={`rounded-xl border overflow-hidden transition-all duration-200 ${
           isExpanded
-            ? `col-span-full ${gradient} ${borderColor} shadow-xl ring-1 ring-white/10`
-            : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25'
+            ? `w-full ${gradient} ${borderColor} shadow-xl ring-1 ring-white/10`
+            : 'w-full sm:w-[calc(50%-0.375rem)] lg:w-[calc(33.333%-0.5rem)] bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25'
         }`}
       >
         <button
           type="button"
+          data-section-toggle={id}
           onClick={onToggle}
           aria-expanded={isExpanded}
           className="w-full flex items-start gap-2.5 p-3 text-left transition-colors cursor-pointer group select-none"
@@ -241,6 +244,8 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
 
   return (
     <div
+      data-section-id={id}
+      style={{ backgroundColor: '#111017' }}
       className={`rounded-2xl transition-all duration-200 border overflow-hidden ${
         isExpanded
           ? `${gradient} ${borderColor} shadow-xl ring-1 ring-white/10`
@@ -249,6 +254,7 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
     >
       <button
         type="button"
+        data-section-toggle={id}
         onClick={onToggle}
         aria-expanded={isExpanded}
         className="w-full flex items-center justify-between p-3.5 sm:p-4 text-left transition-colors cursor-pointer group select-none"
@@ -346,8 +352,9 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 }) => {
   // Expandable / collapsible sections state (normally collapsed by default to save screen space)
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const hasExpandedSection = Object.values(expandedSections).some(Boolean);
 
-  // ─── Modo cuadícula: los ajustes se muestran como cuadros (icono + descripción) ───
+  // ─── Modo cuadrícula: los ajustes se muestran como cuadros (icono + descripción) ───
   // Ahorra mucho espacio vertical: en vez de una lista larga, una rejilla de
   // cuadros compactos. Al pulsar uno, ese cuadro se ensancha y muestra su contenido.
   const [gridMode, setGridMode] = useState<boolean>(() => {
@@ -364,38 +371,16 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
       try {
         localStorage.setItem('serchtube_settings_grid_mode', next ? '1' : '0');
       } catch (e) {}
-      // Al entrar en cuadícula se Contraen los cuadros para ver la rejilla completa
+      // Al entrar en cuadrícula se contraen los cuadros para ver la rejilla completa
       if (next) setExpandedSections({});
       return next;
     });
   };
 
   const toggleSection = (sectionId: string) => {
-    setExpandedSections((prev) => ({
-      ...prev,
-      [sectionId]: !prev[sectionId]
-    }));
-  };
-
-  const expandAllSections = () => {
-    setExpandedSections({
-      video_quality: true,
-      video_opacity: true,
-      auto_shutdown: true,
-      audio_input: true,
-      wake_word: true,
-      tts_voice: true,
-      voice_personality: true,
-      audio_ducking: true,
-      satellite_mic_only: true,
-      android_mic_client: true,
-      bluetooth_monitor: true,
-      equalizer: true,
-      auto_volume: true,
-      screensaver: true,
-      visual_effects: true,
-      media_compatibility: true
-    });
+    // Acordeón exclusivo: abrir otra sección cierra la que estaba abierta.
+    // Volver a pulsar la sección activa la cierra y deja todas cerradas.
+    setExpandedSections((prev) => (prev[sectionId] ? {} : { [sectionId]: true }));
   };
 
   const collapseAllSections = () => {
@@ -1059,10 +1044,18 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   const showClock = screensaverConfig.showClock !== false;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-      <div className={`bg-black/95 border border-white/10 rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh] transition-all ${gridMode ? 'max-w-4xl' : 'max-w-2xl'}`}>
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
+      <div
+        id="settings-modal-panel"
+        style={{ backgroundColor: '#0b0a0e', opacity: 1 }}
+        className={`border border-white/10 rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh] transition-all ${gridMode ? 'max-w-4xl' : 'max-w-2xl'}`}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/5">
+        <div
+          id="settings-modal-header"
+          style={{ backgroundColor: '#121118' }}
+          className="flex items-center justify-between px-6 py-4 border-b border-white/10"
+        >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-600/10 text-red-500 flex items-center justify-center border border-red-500/30 shadow-md">
               <Settings2 size={18} />
@@ -1071,8 +1064,8 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
               <h2 className="text-base font-bold text-white tracking-tight uppercase">Ajustes del Sistema</h2>
               <p className="text-xs text-gray-400">
                 {gridMode
-                  ? 'Modo cuadícula: cuadros con icono y descripción breve • Pulsa uno para abrirlo'
-                  : 'Pestañas contraíbles para ahorrar espacio • Clic para expandir cada sección'}
+                  ? 'Modo cuadrícula: pulsa un cuadro; al abrir otro se cierra el anterior'
+                  : 'Una sección abierta a la vez • Clic para abrir o cerrar'}
               </p>
             </div>
           </div>
@@ -1085,7 +1078,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   ? 'bg-red-600/20 border-red-500/40 text-red-300 hover:bg-red-600/30'
                   : 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300 hover:text-white'
               }`}
-              title={gridMode ? 'Ver ajustes en lista (una sección por fila)' : 'Ver ajustes en modo cuadícula (cuadros compactos)'}
+              title={gridMode ? 'Ver ajustes en lista (una sección por fila)' : 'Ver ajustes en modo cuadrícula (cuadros compactos)'}
             >
               {gridMode ? (
                 <>
@@ -1099,24 +1092,15 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                 </>
               )}
             </button>
-            {!gridMode && (
+            {hasExpandedSection && (
               <button
                 type="button"
-                onClick={Object.values(expandedSections).some(Boolean) ? collapseAllSections : expandAllSections}
+                onClick={collapseAllSections}
                 className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-gray-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-                title={Object.values(expandedSections).some(Boolean) ? "Contraer todas las herramientas" : "Expandir todas las herramientas"}
+                title="Cerrar la sección abierta"
               >
-                {Object.values(expandedSections).some(Boolean) ? (
-                  <>
-                    <ChevronUp size={13} className="text-amber-400" />
-                    <span>Contraer todo</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown size={13} className="text-red-400" />
-                    <span>Expandir todo</span>
-                  </>
-                )}
+                <ChevronUp size={13} className="text-amber-400" />
+                <span>Contraer sección</span>
               </button>
             )}
             <button
@@ -1130,7 +1114,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className={gridMode ? 'p-4 sm:p-5 overflow-y-auto grid grid-cols-2 lg:grid-cols-3 gap-3 items-start content-start' : 'p-6 space-y-6 overflow-y-auto'}>
+        <div className={gridMode ? 'p-4 sm:p-5 overflow-y-auto flex flex-wrap gap-3 items-start content-start' : 'p-6 space-y-6 overflow-y-auto'}>
           {/* Section 1: Calidad y Resolución de Reproducción de Video */}
           <CollapsibleSection
             id="video_quality"

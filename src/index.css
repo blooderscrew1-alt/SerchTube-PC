@@ -227,6 +227,14 @@ body.cursor-idle-hidden [class*="helper-text"] {
   visibility: hidden !important;
 }
 
+/* Ajustes debe seguir siendo legible con el cursor inactivo: los textos de sus
+   secciones usan utilidades "group-hover:" y la regla anterior los ocultaba. */
+body.cursor-idle-hidden #settings-modal-panel [class*="group-hover"],
+body.cursor-idle-hidden #settings-modal-panel [class*="peer-hover"] {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
 /* EXCEPCION IMPORTANTE: el QR del mando remoto es informacion permanente, no un
    efecto hover. Su tarjeta contiene utilidades "group-hover:" para el zoom de
    hover, asi que la regla anterior lo ocultaba solo a los 2,5 s de dejar el raton
@@ -246,6 +254,5 @@ body.cursor-idle-hidden [data-keep-visible-when-idle] * {
 body.cursor-idle-hidden #quick-remote-qr-card [class*="group-hover"] {
   transform: none !important;
 }
-
 
 
