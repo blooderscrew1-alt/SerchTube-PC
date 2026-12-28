@@ -42,6 +42,14 @@ export interface SpeechConfig {
   wakeWordEnabled?: boolean;
   wakeWord?: string;
   satelliteMicOnly?: boolean;
+  /**
+   * Jerarquía de micrófonos entre la PC y los satélites Android:
+   * - 'pc_first' (predeterminado): si el micrófono de la PC está en uso, los
+   *   satélites esperen y el PC manda.
+   * - 'satellite_first': los satélites tienen prioridad; la PC cede el micrófono
+   *   mientras un satélite transmite audio directo.
+   */
+  micPriority?: 'pc_first' | 'satellite_first';
   micFocusBoost?: boolean;
   audioInputDeviceId?: string; // ID del dispositivo de micrófono de entrada seleccionado
   wakeSound?: string;

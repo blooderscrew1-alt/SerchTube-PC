@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.1.apk",
-  "notes": "Microfono directo del telefono (VB-Cable) y sin optimizador de voz Gemini."
+  "versionCode": 3,
+  "versionName": "1.2",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.2.apk",
+  "notes": "Solo microfono directo del telefono (VB-Cable): sin ajustes de idioma ni reconocimiento de voz. Sintonia Mesh entre satelites y jerarquia de microfonos PC / satelites configurable en el PC."
 }

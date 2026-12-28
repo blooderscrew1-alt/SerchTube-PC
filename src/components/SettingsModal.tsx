@@ -2666,6 +2666,48 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                 />
               </button>
             </div>
+
+            {/* Jerarquía de micrófonos: PC primero o satélites primero */}
+            <div className="mt-4 pt-4 border-t border-white/10">
+              <div className="text-sm font-semibold text-white mb-1">Jerarquía de micrófonos (PC / satélites)</div>
+              <div className="text-xs text-gray-400 mb-3">
+                Decide quién manda cuando varios dispositivos escuchan la palabra clave a la vez.
+                Con «PC primero», los satélites Android esperan si el micrófono de la PC está en uso.
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {([
+                  {
+                    key: 'pc_first' as const,
+                    title: 'PC primero (recomendado)',
+                    desc: 'El micrófono de la PC tiene preferencia; los satélites esperan su turno.'
+                  },
+                  {
+                    key: 'satellite_first' as const,
+                    title: 'Satélites primero',
+                    desc: 'Los teléfonos tienen prioridad y la PC cede su micrófono mientras transmiten.'
+                  }
+                ]).map((opt) => {
+                  const active = (speechConfig.micPriority || 'pc_first') === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => onUpdateSpeechConfig({ micPriority: opt.key })}
+                      className={`text-left rounded-xl border px-3 py-2 transition-colors cursor-pointer ${
+                        active
+                          ? 'border-red-500/60 bg-red-500/10'
+                          : 'border-white/10 bg-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className={`text-xs font-semibold ${active ? 'text-red-300' : 'text-white'}`}>
+                        {opt.title}
+                      </div>
+                      <div className="text-[10px] text-gray-400 mt-0.5">{opt.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </CollapsibleSection>
 
           {/* Seccion: App Android satelite — descarga del APK por QR desde GitHub */}

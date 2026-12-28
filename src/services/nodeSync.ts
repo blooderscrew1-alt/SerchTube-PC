@@ -617,6 +617,25 @@ export class NodeSyncService {
     }));
   }
 
+  /**
+   * Informa al servidor de la jerarquía de micrófonos y de si el micrófono local
+   * de la PC está en uso. El servidor usa esto para ceder o rechazar el
+   * "micrófono directo" de los satélites Android.
+   */
+  public sendMicPolicy(policy: { micPriority?: 'pc_first' | 'satellite_first'; pcMicActive?: boolean }) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+
+    this.ws.send(JSON.stringify({
+      type: 'mic_policy',
+      micPriority: policy.micPriority,
+      pcMicActive: policy.pcMicActive,
+      role: this.config.role,
+      nodeId: this.config.nodeId,
+      room: this.config.room,
+      timestamp: Date.now()
+    }));
+  }
+
   // Broadcast custom direct events (e.g. smart home updates) across connected nodes
   public broadcastDirectEvent(payload: any) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;

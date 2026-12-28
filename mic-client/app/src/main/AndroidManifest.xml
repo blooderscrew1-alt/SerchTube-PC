@@ -75,12 +75,6 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- 100% Offline Local ASR & Whisper Voice Recognition Service (24/7 Always-On) -->
-        <service
-            android:name=".voice.LocalOfflineVoiceService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
-
         <!-- Broadcast Receiver for Boot Completed (Auto-start on power-on) -->
         <receiver
             android:name=".receiver.BootReceiver"

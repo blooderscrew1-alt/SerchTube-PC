@@ -173,6 +173,13 @@ class RemoteMicForegroundService : Service() {
                 speechRecognizer?.cancel()
             } catch (_: Exception) {}
 
+            // Si este nodo ya estaba enviando audio al PC, corta la transmisión:
+            // el ganador de la malla es el único que debe hablar con el Host.
+            if (DirectMicStreamer.isStreaming) {
+                DirectMicStreamer.stop()
+                ClientStateHolder.addLog("[Sintonía Mesh] Transmisión de micrófono directo detenida (cedida a $winnerName)")
+            }
+
             cancelWakeWordWindow(revertToStandby = true)
             ClientStateHolder.setPartialText("")
             ClientStateHolder.setRms(0f)
@@ -471,11 +478,39 @@ class RemoteMicForegroundService : Service() {
         }
 
         notifySignalState(true, "Entrada manual PTT")
-        startSpeechRecognitionSafely()
+
+        // Micrófono directo: mantener pulsado habla directamente por el micrófono del PC.
+        val decision = MeshNodeCoordinator.claimWakeWord(lastObservedRms.coerceAtLeast(1.0f), "")
+        if (decision is MeshNodeCoordinator.ArbitrationDecision.Yield) {
+            Log.i(TAG, "MESH_SYNC: PTT cede a ${decision.winnerName} (${decision.reason})")
+            isManualPushToTalk = false
+            isPhysicalPttHolding = false
+            ClientStateHolder.updateState {
+                it.copy(
+                    isPushToTalk = false,
+                    micState = ClientMicState.LISTENING_STANDBY,
+                    statusMessage = "Sintonía Mesh: cediendo a ${decision.winnerName}"
+                )
+            }
+            ClientStateHolder.addLog("[Sintonía Mesh] PTT cancelado: cediendo a '${decision.winnerName}'.")
+            return
+        }
+        if (!startDirectMicTransmission("ptt")) {
+            finishManualPttNoMatch()
+            ClientStateHolder.addLog("Micrófono directo no disponible (sin conexión con el PC)", isError = true)
+        }
     }
 
     private fun handleStopManualPtt() {
         isPhysicalPttHolding = false
+
+        // Micrófono directo: al soltar el botón se corta la transmisión hacia el PC.
+        if (DirectMicStreamer.isStreaming) {
+            ClientStateHolder.updateState { it.copy(statusMessage = "Deteniendo micrófono directo...") }
+            DirectMicStreamer.stop()
+            return
+        }
+
         ClientStateHolder.updateState {
             it.copy(
                 statusMessage = "⚡ Procesando orden de voz..."
@@ -552,6 +587,9 @@ class RemoteMicForegroundService : Service() {
         try {
             speechRecognizer?.cancel()
         } catch (_: Exception) {}
+        if (DirectMicStreamer.isStreaming) {
+            DirectMicStreamer.stop()
+        }
 
         ClientStateHolder.updateState {
             it.copy(
@@ -728,11 +766,9 @@ class RemoteMicForegroundService : Service() {
      * Construye la intención de reconocimiento según el perfil adaptativo actual.
      */
     private fun buildRecognizerIntent(): Intent {
-        val langMode = settings.speechLanguageMode
-        val primaryLanguage = when (langMode) {
-            "en" -> "en-US"
-            else -> "es-ES"
-        }
+        // El reconocedor solo se usa para detectar la palabra clave; el audio se
+        // envía directo al PC, así que el idioma es siempre el del sistema.
+        val primaryLanguage = "es-ES"
 
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -1323,6 +1359,29 @@ class RemoteMicForegroundService : Service() {
     private var lastInstantHostMicTriggerTime = 0L
 
     /**
+     * Inicia la transmisión de audio directo hacia el PC.
+     *
+     * Es imprescindible liberar el reclamo de la Sintonía Mesh tanto al terminar la
+     * transmisión (éxito o error) como al fallar el arranque: si no, los demás
+     * satélites quedarían suprimidos indefinidamente.
+     */
+    private fun startDirectMicTransmission(source: String): Boolean {
+        val started = DirectMicStreamer.start(this) { finishReason ->
+            Log.i(TAG, "DIRECT_MIC_FINISHED: $finishReason (origen=$source)")
+            // LIBERA EL RECLAMO DE LA MALLA: el resto de satélites vuelve a poder usarlo.
+            MeshNodeCoordinator.onCommandDispatched("DIRECT_MIC", finishReason)
+            if (isListeningLoopActive) {
+                scheduleNextRecognition(250L)
+            }
+        }
+        if (!started) {
+            // No se pudo empezar a transmitir: cancelar el reclamo para no bloquear la malla.
+            MeshNodeCoordinator.onCaptureCancelled()
+        }
+        return started
+    }
+
+    /**
      * Dispara al instante y sin retardos el comando "activa tu micrófono" hacia el Host
      * en cuanto se detecta la palabra clave, omitiendo cualquier grabación, transcripción o petición posterior.
      */
@@ -1359,24 +1418,12 @@ class RemoteMicForegroundService : Service() {
             return
         }
 
-        // 1. Modo Micrófono directo: el teléfono captura PCM 16 kHz y lo envía al PC,
-        //    que lo publica como un micrófono más (VB-Cable). Sin transcribir ni interpretar.
-        if (settings.directMicMode) {
-            val started = DirectMicStreamer.start(this) { reason ->
-                Log.i(TAG, "DIRECT_MIC_FINISHED: $reason")
-                if (isListeningLoopActive) {
-                    scheduleNextRecognition(250L)
-                }
-            }
-            if (!started) {
-                ClientStateHolder.addLog("Micrófono directo no disponible (sin conexión con el PC)", isError = true)
-            }
-        } else {
-            val client = RemoteClientHolder.getClient(this)
-            client.sendInstantHostMicActivation(
-                hostIp = settings.hostIp,
-                port = settings.hostPort,
-                wakeWord = spokenWakeWord
+        // Micrófono directo: el teléfono captura PCM 16 kHz y lo envía al PC,
+        // que lo publica como un micrófono más (VB-Cable). Sin transcribir ni interpretar.
+        if (!startDirectMicTransmission("wake_word")) {
+            ClientStateHolder.addLog(
+                "Micrófono directo no disponible (sin conexión con el PC o prioridad del micrófono del PC)",
+                isError = true
             )
         }
 
@@ -1407,11 +1454,7 @@ class RemoteMicForegroundService : Service() {
             speechRecognizer?.cancel()
         } catch (_: Exception) {}
         isCurrentlyRecognizing = false
-        if (settings.directMicMode) {
-            // DirectMicStreamer toma el micrófono; su callback onFinished reanuda la escucha.
-        } else if (isListeningLoopActive) {
-            scheduleNextRecognition(350L)
-        }
+        // DirectMicStreamer toma el micrófono; su callback onFinished reanuda la escucha.
     }
 
     private fun handleRecognizedMatches(matches: List<String>) {
@@ -1455,11 +1498,7 @@ class RemoteMicForegroundService : Service() {
             }
             return
         }
-        val (pickedOriginal, pickedCorrected) = if (settings.bilingualPhoneticFixEnabled) {
-            BilingualSpeechCorrector.pickBestMatch(matches)
-        } else {
-            Pair(matches.first(), matches.first())
-        }
+        val (pickedOriginal, pickedCorrected) = BilingualSpeechCorrector.pickBestMatch(matches)
 
         val primaryCandidate = if (pickedCorrected.isNotBlank()) pickedCorrected else matches.first()
         val isPrimaryDeceptive = VoiceCommandEngine.normalize(primaryCandidate)
@@ -1806,7 +1845,7 @@ class RemoteMicForegroundService : Service() {
                         val decoded = WhisperNativeBridge.decode(
                             samples = floatSamples,
                             numThreads = 2,
-                            language = if (settings.speechLanguageMode == "en") "en" else "es",
+                            language = "es",
                             translateToEnglish = false
                         )
                         decoded
@@ -1824,18 +1863,7 @@ class RemoteMicForegroundService : Service() {
                 val normalizedText = BilingualSpeechCorrector.normalize(effectiveRaw)
 
                 // 2. NORMALIZED_TEXT -> CORRECTED_TEXT
-                val correctionResult = if (settings.bilingualPhoneticFixEnabled) {
-                    BilingualSpeechCorrector.correctWithConfidence(effectiveRaw)
-                } else {
-                    BilingualSpeechCorrector.SpeechCorrectionResult(
-                        rawText = effectiveRaw,
-                        normalizedText = normalizedText,
-                        correctedText = effectiveRaw,
-                        applied = false,
-                        reason = "Bilingual phonetic correction disabled in settings",
-                        confidence = 1.0f
-                    )
-                }
+                val correctionResult = BilingualSpeechCorrector.correctWithConfidence(effectiveRaw)
                 val correctedText = correctionResult.correctedText
 
                 // 3. CORRECTED_TEXT -> PARSED_INTENT (local parser first)

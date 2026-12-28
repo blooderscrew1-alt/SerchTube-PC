@@ -2884,6 +2884,26 @@ async function startServer() {
   const clients = new Map<WebSocket, ClientInfo>();
   const recentCommands = new Map<string, number>(); // Deduplication cache: hash -> timestamp
 
+  // 🎚️ Jerarquía de micrófonos: PC primero (predeterminado) o satélites primero.
+  // Se configura desde Ajustes del PC y se persiste en .serchtube-runtime.
+  const micPolicyFile = path.join(process.cwd(), ".serchtube-runtime", "mic-priority.json");
+  const micPolicy = { priority: "pc_first" as "pc_first" | "satellite_first", pcMicActive: false };
+  try {
+    const savedPolicy = JSON.parse(fs.readFileSync(micPolicyFile, "utf-8"));
+    if (savedPolicy?.priority === "satellite_first" || savedPolicy?.priority === "pc_first") {
+      micPolicy.priority = savedPolicy.priority;
+    }
+  } catch {}
+
+  function persistMicPolicy() {
+    try {
+      fs.mkdirSync(path.dirname(micPolicyFile), { recursive: true });
+      fs.writeFileSync(micPolicyFile, JSON.stringify({ priority: micPolicy.priority }, null, 2), "utf-8");
+    } catch (err: any) {
+      console.warn("[MicPolicy] No se pudo guardar la jerarquía de micrófonos:", err?.message);
+    }
+  }
+
   // 🎙️ Micrófono directo de satélites Android: PCM por WebSocket → VB-Cable ("CABLE Input").
   // Windows expone "CABLE Output" como un micrófono más para cualquier app del PC.
   const virtualMic = new VirtualMicBridge({
@@ -2900,10 +2920,27 @@ async function startServer() {
         if (targetWs.readyState === WebSocket.OPEN) targetWs.send(JSON.stringify(payload));
       } catch {}
     },
+    getMicPolicy: () => ({ priority: micPolicy.priority, pcMicActive: micPolicy.pcMicActive }),
   });
 
   app.get("/api/virtual-mic/status", (req, res) => {
     res.json({ ...virtualMic.getStatus(), platform: process.platform });
+  });
+
+  // Jerarquía de micrófonos PC / satélites (la lee y la guarda la UI del PC)
+  app.get("/api/mic-priority", (req, res) => {
+    res.json({ priority: micPolicy.priority, pcMicActive: micPolicy.pcMicActive });
+  });
+
+  app.post("/api/mic-priority", (req, res) => {
+    const raw = String(req.body?.priority ?? req.body?.micPriority ?? "").toLowerCase();
+    if (raw !== "pc_first" && raw !== "satellite_first") {
+      return res.status(400).json({ ok: false, error: "priority debe ser 'pc_first' o 'satellite_first'" });
+    }
+    micPolicy.priority = raw;
+    persistMicPolicy();
+    console.log(`[MicPolicy] Jerarquía de micrófonos: ${micPolicy.priority}`);
+    res.json({ ok: true, priority: micPolicy.priority });
   });
 
 
@@ -2946,6 +2983,28 @@ async function startServer() {
             const parsed = JSON.parse(text);
             const handled = await virtualMic.handleControl(parsed, ws, clients.get(ws));
             if (handled) return;
+          }
+          // Jerarquía de micrófonos y estado del micrófono local de la PC (lo envía el Host).
+          if (text.includes('"mic_policy"')) {
+            const policy = JSON.parse(text);
+            if (policy?.micPriority === 'pc_first' || policy?.micPriority === 'satellite_first') {
+              if (micPolicy.priority !== policy.micPriority) {
+                micPolicy.priority = policy.micPriority;
+                persistMicPolicy();
+                console.log(`[MicPolicy] Jerarquía actualizada por el Host: ${micPolicy.priority}`);
+              }
+            }
+            if (typeof policy?.pcMicActive === 'boolean') {
+              micPolicy.pcMicActive = policy.pcMicActive;
+            }
+            try {
+              ws.send(JSON.stringify({
+                type: 'mic_policy_ack',
+                priority: micPolicy.priority,
+                pcMicActive: micPolicy.pcMicActive
+              }));
+            } catch {}
+            return;
           }
         } catch {}
         await commandDispatcher.handleMessage(rawMessage, ws, clients, broadcastToRoom);

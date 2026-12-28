@@ -595,28 +595,11 @@ fun SearchMicClientApp(
                     )
                 }
 
-                // 1.5. Local Whisper ASR Offline 24/7 Engine Status Card
+                // 2. Guía del micrófono directo + Sintonía Mesh
                 item {
-                    LocalWhisperAsrStatusCard(
-                        state = state,
-                        onToggleService = {
-                            triggerHaptic(50)
-                            if (state.isServiceRunning) {
-                                onStopService()
-                            } else {
-                                onStartService()
-                            }
-                        }
-                    )
-                }
-
-
-                // 3. Voice Commands Flexibility & Examples Card
-                item {
-                    VoiceCommandsGuideCard(
+                    DirectMicGuideCard(
                         wakeWord = clientSettings.wakeWord,
-                        directCommandsEnabled = clientSettings.directCommandsEnabled,
-                        wakeWindowSeconds = clientSettings.wakeWindowSeconds,
+                        state = state,
                         onOpenSettings = {
                             triggerHaptic(25)
                             showSettingsDialog = true
@@ -737,9 +720,8 @@ fun SearchMicClientApp(
                 showSettingsDialog = false
             },
             onSave = { ip, room, port, alias, wakeWord, autoConnect, muteBeeps, keepScreen,
-                       directCmds, wakeWinSecs, autoStartMic,
+                       autoStartMic,
                        autoRefresh, autoRefreshMins, nodeMeshSync,
-                       speechLangMode, phoneticFix,
                        startOnBoot, dailyReboot, rebootH, rebootM,
                        nightSchedule, startH, startM, endH, endM,
                        screenOffComplete, tapToWake, voiceWake,
@@ -752,14 +734,10 @@ fun SearchMicClientApp(
                 clientSettings.autoConnectOnLaunch = autoConnect
                 clientSettings.muteRecognizerBeeps = muteBeeps
                 clientSettings.keepScreenOn = keepScreen
-                clientSettings.directCommandsEnabled = directCmds
-                clientSettings.wakeWindowSeconds = wakeWinSecs
                 clientSettings.autoStartListeningOnLaunch = autoStartMic
                 clientSettings.autoRefreshEnabled = autoRefresh
                 clientSettings.autoRefreshMinutes = autoRefreshMins
                 clientSettings.nodeMeshSyncEnabled = nodeMeshSync
-                clientSettings.speechLanguageMode = speechLangMode
-                clientSettings.bilingualPhoneticFixEnabled = phoneticFix
                 clientSettings.startOnBootEnabled = startOnBoot
                 clientSettings.dailyRebootEnabled = dailyReboot
                 clientSettings.dailyRebootHour = rebootH
@@ -1093,155 +1071,6 @@ private fun ClientTopAppBar(
                     tint = TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocalWhisperAsrStatusCard(
-    state: com.example.voice.ClientUiState,
-    onToggleService: () -> Unit
-) {
-    val isEngineRunning = state.isServiceRunning || state.micState == ClientMicState.LISTENING_STANDBY
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("whisper_asr_status_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (isEngineRunning) NeonGreen.copy(alpha = 0.5f) else DarkBorder
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (isEngineRunning) Color(0x2210B981) else Color(0x226B7280)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = "Motor Whisper Local",
-                            tint = if (isEngineRunning) NeonGreen else TextMuted,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = "Motor Whisper Local (Offline 24/7)",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isEngineRunning) NeonGreen else CoralRed)
-                            )
-                            Text(
-                                text = if (isEngineRunning) "ACTIVO • 4 Hilos CPU (Offline)" else "INACTIVO • Toca para iniciar",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isEngineRunning) NeonGreen else TextMuted
-                            )
-                        }
-                    }
-                }
-
-                Switch(
-                    checked = isEngineRunning,
-                    onCheckedChange = { onToggleService() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = ZenOledBlack,
-                        checkedTrackColor = NeonGreen,
-                        uncheckedThumbColor = TextMuted,
-                        uncheckedTrackColor = DarkBorder
-                    ),
-                    modifier = Modifier.testTag("whisper_service_toggle_switch")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Live Mic Audio Meter & Tech specs banner
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(GlassSurface)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.WifiOff,
-                            contentDescription = "Zero Cloud",
-                            tint = CyanAccent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "16kHz Mono • VAD Adaptativo RMS: ${state.rmsLevel.toInt()} dB",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
-
-                    Text(
-                        text = if (state.rmsLevel > 25f) "VOZ DETECTADA" else "LISTO 24/7",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (state.rmsLevel > 25f) NeonGreen else CyanAccent
-                    )
-                }
-
-                // Audio level indicator bar
-                val audioMeterProgress = (state.rmsLevel / 80f).coerceIn(0.05f, 1.0f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x336B7280))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(audioMeterProgress)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (state.rmsLevel > 25f) NeonGreen else CyanAccent)
-                    )
-                }
             }
         }
     }
@@ -2543,16 +2372,15 @@ private fun LiveActivityLogCard(
 }
 
 @Composable
-private fun VoiceCommandsGuideCard(
+private fun DirectMicGuideCard(
     wakeWord: String,
-    directCommandsEnabled: Boolean,
-    wakeWindowSeconds: Int,
+    state: com.example.voice.ClientUiState,
     onOpenSettings: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("voice_commands_guide_card"),
+            .testTag("direct_mic_guide_card"),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = DarkSurface),
         border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
@@ -2573,13 +2401,13 @@ private fun VoiceCommandsGuideCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.GraphicEq,
+                        imageVector = Icons.Default.Mic,
                         contentDescription = null,
-                        tint = NeonGreen,
+                        tint = CyanAccent,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Guía de Comandos y Flexibilidad",
+                        text = "Micrófono directo del teléfono",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
@@ -2592,29 +2420,28 @@ private fun VoiceCommandsGuideCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "Ajustar sensibilidad",
+                        contentDescription = "Abrir ajustes",
                         tint = TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Quick Info Banner
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x1810B981))
+                    .background(if (state.directMicActive) Color(0x2810B981) else Color(0x1810B981))
                     .border(1.dp, NeonGreen.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (directCommandsEnabled) {
-                        "✨ Detección directa activa: Puedes hablar directamente ('Pon Queen', 'Pausa') o decir '${wakeWord}' y tomarte hasta ${wakeWindowSeconds}s para decidir."
+                    text = if (state.directMicActive) {
+                        "🎤 Transmitiendo tu voz al PC ahora mismo"
                     } else {
-                        "✨ Di '${wakeWord}' y el sistema te esperará hasta ${wakeWindowSeconds}s para que digas tu comando con calma."
+                        "Di ‘${wakeWord}’ y este teléfono envía su audio al PC (VB-Cable)"
                     },
                     fontSize = 11.sp,
                     color = NeonGreen,
@@ -2622,13 +2449,11 @@ private fun VoiceCommandsGuideCard(
                 )
             }
 
-            // Command Examples Grid
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "🎵 Buscar Canción" to "'Pon Queen', 'Buscar Michael Jackson', 'Reproduce Bohemian Rhapsody'",
-                    "⏯️ Reproducción" to "'Pausa', 'Play', 'Reanudar', 'Detener'",
-                    "⏭️ Navegación" to "'Siguiente', 'Pasa canción', 'Anterior', 'Repetir'",
-                    "🔊 Volumen" to "'Sube volumen', 'Baja volumen', 'Volumen 8', 'Nivel 15', 'Silencio / Mute'"
+                    "🎤 Solo audio" to "El teléfono no transcribe ni interpreta: solo envía tu voz al PC.",
+                    "🕸️ Sintonía Mesh" to "Si varios teléfonos escuchan a la vez, solo el más cercano envía audio.",
+                    "🔇 Prioridad del PC" to "Si el micrófono del PC está activo, los satélites esperan su turno."
                 ).forEach { (category, examples) ->
                     Row(
                         modifier = Modifier
@@ -2644,7 +2469,7 @@ private fun VoiceCommandsGuideCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = CyanAccent,
-                            modifier = Modifier.width(100.dp)
+                            modifier = Modifier.width(110.dp)
                         )
                         Text(
                             text = examples,
@@ -2673,14 +2498,10 @@ private fun ClientSettingsDialog(
         autoConnect: Boolean,
         muteBeeps: Boolean,
         keepScreen: Boolean,
-        directCmds: Boolean,
-        wakeWinSecs: Int,
         autoStartMic: Boolean,
         autoRefresh: Boolean,
         autoRefreshMins: Int,
         nodeMeshSync: Boolean,
-        speechLangMode: String,
-        phoneticFix: Boolean,
         startOnBoot: Boolean,
         dailyReboot: Boolean,
         rebootH: Int,
@@ -2709,17 +2530,11 @@ private fun ClientSettingsDialog(
     var muteBeepsInput by remember { mutableStateOf(settings.muteRecognizerBeeps) }
     var keepScreenInput by remember { mutableStateOf(settings.keepScreenOn) }
     var keepQueueOpenDuringPlaybackInput by remember { mutableStateOf(settings.keepQueueOpenDuringPlayback) }
-    var directCommandsInput by remember { mutableStateOf(settings.directCommandsEnabled) }
-    var directMicModeInput by remember { mutableStateOf(settings.directMicMode) }
-    var wakeWindowSecsInput by remember { mutableStateOf(settings.wakeWindowSeconds) }
     var autoStartListeningInput by remember { mutableStateOf(settings.autoStartListeningOnLaunch) }
     var autoRefreshInput by remember { mutableStateOf(settings.autoRefreshEnabled) }
     var autoRefreshMinsInput by remember { mutableStateOf(settings.autoRefreshMinutes) }
     var nodeMeshSyncInput by remember { mutableStateOf(settings.nodeMeshSyncEnabled) }
 
-    // Speech Recognition & Language Settings
-    var speechLanguageModeInput by remember { mutableStateOf(settings.speechLanguageMode) }
-    var bilingualPhoneticFixInput by remember { mutableStateOf(settings.bilingualPhoneticFixEnabled) }
     var isDiscoveringInDialog by remember { mutableStateOf(false) }
 
     // Boot & Reboot States
@@ -2996,256 +2811,48 @@ private fun ClientSettingsDialog(
                     )
                 }
 
-                // Modo Micrófono directo: el teléfono envía audio PCM al PC, que lo publica como un micrófono más
+                // El micrófono directo es el único modo: el teléfono solo envía audio al PC.
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (directMicModeInput) Color(0x2806B6D4) else Color(0x1A1E293B))
-                            .border(
-                                1.dp,
-                                if (directMicModeInput) CyanAccent else DarkBorder,
-                                RoundedCornerShape(12.dp)
-                            )
+                            .background(Color(0x2806B6D4))
+                            .border(1.dp, CyanAccent, RoundedCornerShape(12.dp))
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = null,
-                                    tint = if (directMicModeInput) CyanAccent else TextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = "Micrófono directo del teléfono",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (directMicModeInput) CyanAccent else TextPrimary
-                                    )
-                                    Text(
-                                        text = "Al detectar '${wakeWordInput.ifBlank { "Música" }}', el teléfono envía su audio al PC y este lo publica como un micrófono más (requiere VB-Cable en el PC). Sin transcripción ni interpretación en el teléfono.",
-                                        fontSize = 10.5.sp,
-                                        color = TextMuted
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = directMicModeInput,
-                                onCheckedChange = {
-                                    directMicModeInput = it
-                                    settings.directMicMode = it
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = CyanAccent),
-                                modifier = Modifier.testTag("switch_direct_mic_mode")
-                            )
-                        }
-                    }
-                }
-
-                // Flexible Voice Commands Section
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x2210B981))
-                            .border(1.dp, NeonGreen.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.GraphicEq,
+                                imageVector = Icons.Default.Mic,
                                 contentDescription = null,
-                                tint = NeonGreen,
+                                tint = CyanAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text(
-                                    text = "Detección Flexible y Comandos Directos",
+                                    text = "Micrófono directo del teléfono",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = CyanAccent
                                 )
                                 Text(
-                                    text = "Habla de forma natural sin trabas ni rigidez",
-                                    fontSize = 11.sp,
+                                    text = "Al detectar la palabra clave, el teléfono envía su audio al PC y este lo publica como un micrófono más (requiere VB-Cable en el PC). El teléfono no transcribe ni interpreta comandos.",
+                                    fontSize = 10.5.sp,
                                     color = TextMuted
                                 )
                             }
                         }
-
-                        // Direct commands toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Comandos directos sin palabra clave", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                Text("Permite decir directamente 'Pon Queen', 'Pausa', 'Siguiente', 'Sube volumen' sin tener que decir 'Música'", fontSize = 10.sp, color = TextMuted)
-                            }
-                            Switch(
-                                checked = directCommandsInput,
-                                onCheckedChange = { directCommandsInput = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = NeonGreen)
-                            )
-                        }
-
-                        // Auto-start continuous listening on launch
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Escuchar siempre al abrir la app", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                Text("El micrófono inicia activo de inmediato sin quedar en reposo", fontSize = 10.sp, color = TextMuted)
-                            }
-                            Switch(
-                                checked = autoStartListeningInput,
-                                onCheckedChange = { autoStartListeningInput = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = NeonGreen)
-                            )
-                        }
-
-                        // Wake Window Duration Selector
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Tiempo de espera tras decir '${wakeWordInput.ifBlank { "Música" }}':", fontSize = 11.sp, color = TextSecondary)
-                            Text("Si dices la palabra clave, tienes este tiempo para decir tu canción con calma:", fontSize = 10.sp, color = TextMuted)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(5 to "5 seg", 8 to "8 seg", 10 to "10 seg", 15 to "15 seg").forEach { (secs, label) ->
-                                    val isSelected = wakeWindowSecsInput == secs
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) NeonGreen else Color(0x331E1E1E),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) NeonGreen else DarkBorder),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { wakeWindowSecsInput = secs }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) ZenOledBlack else TextPrimary,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            text = "Si varios satélites escuchan a la vez, la Sintonía Mesh elige solo a uno. Si el micrófono del PC está activo, los satélites esperan: la jerarquía se elige en los ajustes del PC.",
+                            fontSize = 10.5.sp,
+                            color = TextSecondary
+                        )
                     }
                 }
-
-                // Bilingual Speech Recognition & Pronunciation Engine Section
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x240284C7))
-                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Translate,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Idioma y Reconocimiento de Voz",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Distingue y captura con precisión palabras en inglés y español",
-                                    fontSize = 11.sp,
-                                    color = TextMuted
-                                )
-                            }
-                        }
-
-                        // Language Mode Selector
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Modo de idioma del micrófono:", fontSize = 11.sp, color = TextSecondary)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(
-                                    "bilingual" to "🌐 Bilingüe (Es + En)",
-                                    "es" to "🇲🇽 Español",
-                                    "en" to "🇺🇸 English"
-                                ).forEach { (modeKey, label) ->
-                                    val isSelected = speechLanguageModeInput == modeKey
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) Color(0xFF38BDF8) else Color(0x331E1E1E),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) Color(0xFF38BDF8) else DarkBorder),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { speechLanguageModeInput = modeKey }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 10.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) ZenOledBlack else TextPrimary,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Smart Bilingual Phonetic Correction Switch
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Corrección fonética inteligente", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                Text("Corrige automáticamente nombres en inglés capturados fonéticamente en español (ej: Queen, Coldplay, Billie Eilish, The Beatles, Guns N' Roses, Starboy, etc.)", fontSize = 10.sp, color = TextMuted)
-                            }
-                            Switch(
-                                checked = bilingualPhoneticFixInput,
-                                onCheckedChange = { bilingualPhoneticFixInput = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF38BDF8))
-                            )
-                        }
-                    }
-                }
-
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -4106,7 +3713,6 @@ private fun ClientSettingsDialog(
                 onClick = {
                     val port = portInput.toIntOrNull() ?: 8998
                     settings.keepQueueOpenDuringPlayback = keepQueueOpenDuringPlaybackInput
-                    settings.directMicMode = directMicModeInput
                     onSave(
                         ipInput.trim(),
                         roomInput.trim().ifBlank { "serchtube-master" },
@@ -4116,14 +3722,10 @@ private fun ClientSettingsDialog(
                         autoConnectInput,
                         muteBeepsInput,
                         keepScreenInput,
-                        directCommandsInput,
-                        wakeWindowSecsInput,
                         autoStartListeningInput,
                         autoRefreshInput,
                         autoRefreshMinsInput,
                         nodeMeshSyncInput,
-                        speechLanguageModeInput,
-                        bilingualPhoneticFixInput,
                         startOnBootInput,
                         dailyRebootInput,
                         dailyRebootHourInput,

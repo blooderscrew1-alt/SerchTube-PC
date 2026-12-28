@@ -749,6 +749,7 @@ export default function App() {
       wakeWordEnabled: false,
       wakeWord: 'música',
       satelliteMicOnly: false,
+      micPriority: 'pc_first',
       audioInputDeviceId: 'default',
       delayedMicActivationEnabled: false,
       delayedMicSeconds: 3
@@ -812,6 +813,22 @@ export default function App() {
   const activeListeningTimerRef = useRef<any>(null);
   const speechConfigRef = useRef<SpeechConfig>(speechConfig);
   speechConfigRef.current = speechConfig;
+
+  // 🎚️ Jerarquía de micrófonos (PC / satélites Android):
+  // Se informa al servidor de la prioridad elegida y de si el micrófono local de
+  // la PC está en uso. Con "PC primero", el servidor rechaza el micrófono directo
+  // de los satélites mientras la PC esté atendiendo al usuario.
+  const isLocalMicActive =
+    isListening ||
+    isAwaitingCommandAfterWakeWord ||
+    delayedMicCountdown.active ||
+    SpeechService.getInstance().getIsListening();
+  useEffect(() => {
+    NodeSyncService.getInstance().sendMicPolicy({
+      micPriority: speechConfig.micPriority === 'satellite_first' ? 'satellite_first' : 'pc_first',
+      pcMicActive: isLocalMicActive
+    });
+  }, [speechConfig.micPriority, isLocalMicActive]);
   const isAwaitingCommandRef = useRef<boolean>(isAwaitingCommandAfterWakeWord);
   isAwaitingCommandRef.current = isAwaitingCommandAfterWakeWord;
   // Inmunidad acústica de micrófono: evita que la música que empieza a sonar por los altavoces dispare comandos falsos
@@ -1640,6 +1657,8 @@ export default function App() {
   const [isScreensaverActive, setIsScreensaverActive] = useState<boolean>(false);
   const [satelliteCommandNotification, setSatelliteCommandNotification] = useState<{ nodeName: string; text?: string; timestamp: number } | null>(null);
   const lastDirectMicActiveRef = useRef<boolean>(false);
+  // true si la PC cedió su micrófono local a un satélite (jerarquía "Satélites primero")
+  const satelliteYieldedLocalMicRef = useRef<boolean>(false);
 
   // Auto-hide mouse cursor and clear sticky hover highlights on idle (solo en el HOST).
   // En el mando/satélite del teléfono NO se oculta nada: allí no hay cursor y ocultar
@@ -1912,6 +1931,19 @@ export default function App() {
         if (status.active) {
           setSystemStatus('satellite_active');
           if (!wasActive) {
+            // Jerarquía "Satélites primero": la PC cede su micrófono local mientras
+            // el satélite transmite audio directo.
+            const cfg = speechConfigRef.current;
+            if (cfg.micPriority === 'satellite_first' && !cfg.satelliteMicOnly) {
+              try {
+                const speech = SpeechService.getInstance();
+                if (speech.getIsListening()) {
+                  speech.stopListening();
+                  satelliteYieldedLocalMicRef.current = true;
+                  setIsListening(false);
+                }
+              } catch (_) {}
+            }
             setSatelliteCommandNotification({
               nodeName: `🎙️ ${status.nodeName || 'Satélite Android'}`,
               text: status.device
@@ -1922,6 +1954,21 @@ export default function App() {
           }
         } else if (wasActive) {
           setSystemStatus((prev) => (prev === 'satellite_active' ? 'idle' : prev));
+          // Se recuperó el micrófono de la PC tras la transmisión del satélite.
+          if (satelliteYieldedLocalMicRef.current) {
+            satelliteYieldedLocalMicRef.current = false;
+            try {
+              const cfg = speechConfigRef.current;
+              const speech = SpeechService.getInstance();
+              if (
+                !cfg.satelliteMicOnly &&
+                (cfg.continuousListening || cfg.wakeWordEnabled) &&
+                !speech.getIsListening()
+              ) {
+                speech.startListening();
+              }
+            } catch (_) {}
+          }
           setSatelliteCommandNotification({
             nodeName: '🎙️ Micrófono directo',
             text: 'Transmisión del satélite finalizada',
@@ -1930,7 +1977,9 @@ export default function App() {
         } else if (status.error) {
           const detail = status.error === 'VB_CABLE_NOT_FOUND'
             ? 'Falta el cable virtual VB-Cable en el PC para usar el micrófono directo'
-            : `No se pudo activar el micrófono directo (${status.error})`;
+            : status.error === 'PC_MIC_PRIORITY'
+              ? 'El micrófono del PC tiene prioridad: los satélites esperan a que la PC termine'
+              : `No se pudo activar el micrófono directo (${status.error})`;
           setSatelliteCommandNotification({
             nodeName: '🎙️ Micrófono directo',
             text: detail,

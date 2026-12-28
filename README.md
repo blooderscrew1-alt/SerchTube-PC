@@ -127,7 +127,7 @@ Mantenimiento de las Releases (cada una pesa ~36 MB entre los dos `.exe`):
 ## Micrófono directo desde el móvil (satélite Android)
 
 La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
-`public/SerchMicClient.apk` y `public/SerchMicClient-1.1.apk`) convierte el teléfono en un
+`public/SerchMicClient.apk` y `public/SerchMicClient-1.2.apk`) convierte el teléfono en un
 **micrófono inalámbrico más para la PC**.
 
 1. En el PC instala **VB-Cable** (gratuito, requiere administrador): https://vb-audio.com/Cable
@@ -136,7 +136,8 @@ La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
    También puedes abrir en SerchTube **Ajustes → “App Android: Micrófono Satélite (APK por QR)”**
    y escanear el QR con la cámara del teléfono: descarga el APK directamente desde GitHub
    (esa sección también muestra el enlace de VB-Cable y los pasos de instalación).
-3. En Ajustes de la app activa **"Micrófono directo del teléfono"**.
+3. La app ya es **solo micrófono directo**: no tiene ajustes de idioma ni de reconocimiento
+   de voz, porque el teléfono no interpreta nada.
 4. Cuando el teléfono oiga la palabra clave (por defecto *"Música"*), enviará el audio PCM
    (16 kHz mono) por el WebSocket al PC; el servidor lo reproduce en **"CABLE Input"** y
    Windows lo expone como **"CABLE Output"**.
@@ -145,11 +146,18 @@ La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
 
 Detalles:
 
-- No se transcribe ni se interpreta nada en el teléfono en este modo: solo viaja el audio.
+- No se transcribe ni se interpreta nada en el teléfono: solo viaja el audio.
 - La transmisión se corta sola tras ~1,5 s de silencio, a los 20 s como máximo o si se pierde
   la conexión; luego el teléfono vuelve a escuchar la palabra clave.
-- Solo hay un emisor activo a la vez (el último satélite que activó el modo); así pueden
-  convivir varios teléfonos en la casa sin mezclar audio.
+- **Sintonía Mesh** entre satélites (UDP 8999): si varios teléfonos escuchan la palabra clave
+  a la vez, solo el de mejor señal envía audio y el resto cede la captura; al terminar se
+  libera el turno para que los demás puedan usarlo.
+- **Jerarquía de micrófonos**: en SerchTube → Ajustes → *"Solo Micrófonos Satélite"* puedes
+  elegir **"PC primero"** (predeterminado: el servidor rechaza el micrófono directo de los
+  satélites mientras el micrófono de la PC está en uso, con el error `PC_MIC_PRIORITY`) o
+  **"Satélites primero"** (la PC detiene su micrófono local mientras un satélite transmite).
+  La preferencia se guarda en `.serchtube-runtime/mic-priority.json` y se consulta en
+  `GET /api/mic-priority` / `POST /api/mic-priority`.
 - El puente de audio es `scripts/virtual-mic-bridge.ps1` (se lanza solo desde el servidor,
   `virtualMic.ts`). Estado: `GET /api/virtual-mic/status`. Si falta VB-Cable el servidor
   responde con `VB_CABLE_NOT_FOUND` y la app del móvil lo avisa.
@@ -163,7 +171,7 @@ cd mic-client
 # Requiere JDK 21, Android SDK (platform 36) y Gradle 9.x
 gradle :app:assembleRelease
 # APK en mic-client/app/build/outputs/apk/release/app-release.apk
-Copy-Item app\build\outputs\apk\release\app-release.apk ..\public\SerchMicClient-1.1.apk -Force
+Copy-Item app\build\outputs\apk\release\app-release.apk ..\public\SerchMicClient-1.2.apk -Force
 ```
 
 Sin keystore propio (`KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` / `KEY_ALIAS`) la

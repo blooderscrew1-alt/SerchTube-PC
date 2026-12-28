@@ -41,13 +41,12 @@ class ClientSettings(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_DIRECT_COMMANDS, value).apply()
 
     /**
-     * Modo "Micrófono directo": al detectar la palabra clave, el teléfono envía
-     * su audio PCM por WebSocket al PC, que lo publica como un micrófono más
-     * (cable virtual VB-Cable). Sin transcripción ni interpretación en el teléfono.
+     * El cliente es SIEMPRE un micrófono directo: al detectar la palabra clave,
+     * el teléfono envía su audio PCM por WebSocket al PC, que lo publica como un
+     * micrófono más (cable virtual VB-Cable). El teléfono NO transcribe ni
+     * interpreta comandos, por lo que ya no existe modo de reconocimiento de voz.
      */
-    var directMicMode: Boolean
-        get() = prefs.getBoolean(KEY_DIRECT_MIC_MODE, false)
-        set(value) = prefs.edit().putBoolean(KEY_DIRECT_MIC_MODE, value).apply()
+    val directMicMode: Boolean = true
 
     var wakeWindowSeconds: Int
         get() = prefs.getInt(KEY_WAKE_WINDOW_SECONDS, 8)
@@ -129,15 +128,6 @@ class ClientSettings(context: Context) {
         get() = prefs.getBoolean(KEY_NIGHT_BURN_IN_PROTECT, true)
         set(value) = prefs.edit().putBoolean(KEY_NIGHT_BURN_IN_PROTECT, value).apply()
 
-    // Voice Recognition & Language Settings
-    var speechLanguageMode: String
-        get() = prefs.getString(KEY_SPEECH_LANGUAGE_MODE, "bilingual") ?: "bilingual"
-        set(value) = prefs.edit().putString(KEY_SPEECH_LANGUAGE_MODE, value.trim().lowercase()).apply()
-
-    var bilingualPhoneticFixEnabled: Boolean
-        get() = prefs.getBoolean(KEY_BILINGUAL_PHONETIC_FIX, true)
-        set(value) = prefs.edit().putBoolean(KEY_BILINGUAL_PHONETIC_FIX, value).apply()
-
     // Boot & Scheduled Maintenance Settings
     var startOnBootEnabled: Boolean
         get() = prefs.getBoolean(KEY_START_ON_BOOT, true)
@@ -183,7 +173,6 @@ class ClientSettings(context: Context) {
         private const val KEY_CONTINUOUS_LISTENING = "continuous_listening"
         private const val KEY_AUTO_START_LISTENING = "auto_start_listening"
         private const val KEY_DIRECT_COMMANDS = "direct_commands"
-        private const val KEY_DIRECT_MIC_MODE = "direct_mic_mode"
         private const val KEY_WAKE_WINDOW_SECONDS = "wake_window_seconds"
         private const val KEY_AUTO_CONNECT = "auto_connect"
         private const val KEY_MUTE_BEEPS = "mute_beeps"
@@ -204,8 +193,6 @@ class ClientSettings(context: Context) {
         private const val KEY_NIGHT_VOICE_WAKE = "night_voice_wake"
         private const val KEY_NIGHT_DIM_LEVEL = "night_dim_level"
         private const val KEY_NIGHT_BURN_IN_PROTECT = "night_burn_in_protect"
-        private const val KEY_SPEECH_LANGUAGE_MODE = "speech_language_mode"
-        private const val KEY_BILINGUAL_PHONETIC_FIX = "bilingual_phonetic_fix"
         private const val KEY_START_ON_BOOT = "start_on_boot"
         private const val KEY_DAILY_REBOOT_ENABLED = "daily_reboot_enabled"
         private const val KEY_DAILY_REBOOT_HOUR = "daily_reboot_hour"

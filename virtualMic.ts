@@ -42,9 +42,18 @@ interface ActiveSender {
   frames: number;
 }
 
+export interface MicPolicy {
+  /** 'pc_first': el micrófono de la PC manda; 'satellite_first': mandan los satélites. */
+  priority: "pc_first" | "satellite_first";
+  /** true si el micrófono local de la PC está en uso en este momento. */
+  pcMicActive: boolean;
+}
+
 interface VirtualMicOptions {
   sendTo?: (ws: WebSocket, payload: Record<string, unknown>) => void;
   onStatusChange?: (status: DirectMicStatus) => void;
+  /** Jerarquía PC / satélites configurable desde los ajustes del PC. */
+  getMicPolicy?: () => MicPolicy;
 }
 
 function findBridgeScript(): string | null {
@@ -84,6 +93,7 @@ export class VirtualMicBridge {
   private updatedAt = Date.now();
   private readonly sendTo: (ws: WebSocket, payload: Record<string, unknown>) => void;
   private readonly onStatusChange?: (status: DirectMicStatus) => void;
+  private readonly getMicPolicy?: () => MicPolicy;
 
   constructor(options: VirtualMicOptions = {}) {
     this.sendTo = options.sendTo || ((ws, payload) => {
@@ -92,6 +102,7 @@ export class VirtualMicBridge {
       } catch {}
     });
     this.onStatusChange = options.onStatusChange;
+    this.getMicPolicy = options.getMicPolicy;
   }
 
   public getStatus(): DirectMicStatus {
@@ -182,6 +193,16 @@ export class VirtualMicBridge {
 
   public async startSender(ws: WebSocket, nodeId: string, nodeName: string, room: string = "serchtube-master") {
     this.clearIdleTimer();
+
+    // Jerarquía de micrófonos: con "PC primero" y el micrófono local de la PC en
+    // uso, el satélite debe esperar (el PC es quien atiende al usuario).
+    const policy = this.getMicPolicy?.();
+    if (policy && policy.priority === "pc_first" && policy.pcMicActive) {
+      const message = "El micrófono del PC tiene prioridad en este momento";
+      this.lastError = "PC_MIC_PRIORITY";
+      this.touch();
+      return { ok: false, error: "PC_MIC_PRIORITY", message };
+    }
 
     // Si ya transmitía otro teléfono, se le avisa y se libera el dispositivo.
     if (this.active && this.active.ws !== ws) {

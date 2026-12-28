@@ -8,8 +8,8 @@ import { Smartphone, Download, Copy, Check, ExternalLink, Cable, Wifi } from 'lu
  * directamente a esa URL para que el teléfono lo descargue con la cámara.
  */
 export const DEFAULT_MIC_CLIENT_APK_URL =
-  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.1.apk';
-export const DEFAULT_MIC_CLIENT_VERSION = '1.1';
+  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.2.apk';
+export const DEFAULT_MIC_CLIENT_VERSION = '1.2';
 const MIC_CLIENT_VERSION_ENDPOINT = '/mic-client-version.json';
 const VB_CABLE_URL = 'https://vb-audio.com/Cable/';
 const MIC_CLIENT_SOURCE_URL = 'https://github.com/blooderscrew1-alt/SerchTube-PC/tree/main/mic-client';
@@ -124,12 +124,17 @@ export const MicClientDownloadCard: React.FC = () => {
               (una sola vez): Windows mostrará el micrófono virtual <span className="text-white">“CABLE Output”</span>.
             </li>
             <li>
-              Conecta la app al PC (Wi-Fi o QR de emparejamiento) y activa en sus Ajustes{' '}
-              <span className="text-white">“Micrófono directo del teléfono”</span>.
+              Conecta la app al PC (Wi-Fi o QR de emparejamiento). La app ya es solo micrófono directo:
+              no tiene ajustes de idioma ni de reconocimiento de voz.
             </li>
             <li>
               Elige <span className="text-white">“CABLE Output”</span> como micrófono en SerchTube o en
               cualquier otra app del PC. Al decir la palabra clave, el teléfono enviará su audio al PC.
+            </li>
+            <li>
+              Si varios teléfonos están cerca, la <span className="text-white">Sintonía Mesh</span> deja
+              hablar solo a uno. En los Ajustes del PC elige la jerarquía{' '}
+              <span className="text-white">“PC primero”</span> o <span className="text-white">“Satélites primero”</span>.
             </li>
           </ol>
 

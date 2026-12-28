@@ -150,6 +150,9 @@ object DirectMicStreamer {
                 val endMessage = when (reason) {
                     "silencio", "tiempo_maximo", "sin_voz" -> "🎙️ Micrófono directo finalizado"
                     "VB_CABLE_NOT_FOUND" -> "⚠️ El PC necesita VB-Cable instalado para usarse como micrófono"
+                    "PC_MIC_PRIORITY" -> "🔇 El micrófono del PC tiene prioridad en este momento"
+                    "SATELLITE_BLOCKED" -> "🔇 El PC está configurado para usar solo micrófonos satélite"
+                    "REPLACED" -> "🔁 Otro satélite tomó el micrófono directo"
                     "desconectado" -> "⚠️ Micrófono directo: conexión con el PC perdida"
                     "sin_acceso_microfono" -> "⚠️ Micrófono directo: no se pudo abrir el micrófono"
                     else -> "🎙️ Micrófono directo finalizado"
