@@ -11,6 +11,7 @@ import { exec, spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
 import { bluetoothAudioMonitor } from "./bluetoothAudioMonitor.ts";
 import { commandDispatcher, isResumeCommand, ENABLE_SMART_CORRECTION } from "./commandDispatcher.ts";
+import { VirtualMicBridge } from "./virtualMic.ts";
 import {
   searchYouTubeMusic,
   searchYouTubeMusicSmart,
@@ -2883,6 +2884,29 @@ async function startServer() {
   const clients = new Map<WebSocket, ClientInfo>();
   const recentCommands = new Map<string, number>(); // Deduplication cache: hash -> timestamp
 
+  // 🎙️ Micrófono directo de satélites Android: PCM por WebSocket → VB-Cable ("CABLE Input").
+  // Windows expone "CABLE Output" como un micrófono más para cualquier app del PC.
+  const virtualMic = new VirtualMicBridge({
+    onStatusChange: (status) => {
+      const payload = JSON.stringify({ type: "direct_mic_status", ...status });
+      for (const [clientWs, info] of clients.entries()) {
+        if (info && clientWs.readyState === WebSocket.OPEN) {
+          try { clientWs.send(payload); } catch {}
+        }
+      }
+    },
+    sendTo: (targetWs, payload) => {
+      try {
+        if (targetWs.readyState === WebSocket.OPEN) targetWs.send(JSON.stringify(payload));
+      } catch {}
+    },
+  });
+
+  app.get("/api/virtual-mic/status", (req, res) => {
+    res.json({ ...virtualMic.getStatus(), platform: process.platform });
+  });
+
+
   // Clean deduplication cache every 15 seconds
   setInterval(() => {
     const now = Date.now();
@@ -2904,8 +2928,26 @@ async function startServer() {
       lastPing: Date.now()
     });
 
-    ws.on("message", async (rawMessage: any) => {
+    ws.on("message", async (rawMessage: any, isBinary?: boolean) => {
       try {
+        // Audio PCM del modo "Micrófono directo" (tramas binarias tras direct_mic_start).
+        if (isBinary) {
+          virtualMic.pushAudio(ws, rawMessage);
+          return;
+        }
+        // Mensajes de control del micrófono directo (JSON de texto).
+        try {
+          const text = Buffer.isBuffer(rawMessage)
+            ? rawMessage.toString("utf8")
+            : Array.isArray(rawMessage)
+              ? Buffer.concat(rawMessage).toString("utf8")
+              : String(rawMessage);
+          if (text.includes('"direct_mic_')) {
+            const parsed = JSON.parse(text);
+            const handled = await virtualMic.handleControl(parsed, ws, clients.get(ws));
+            if (handled) return;
+          }
+        } catch {}
         await commandDispatcher.handleMessage(rawMessage, ws, clients, broadcastToRoom);
       } catch (err) {
         console.error("[WebSocket] Error in command dispatcher:", err);
@@ -2913,6 +2955,7 @@ async function startServer() {
     });
 
     ws.on("close", () => {
+      virtualMic.removeSender(ws);
       const client = clients.get(ws);
       if (client) {
         clients.delete(ws);
@@ -3982,9 +4025,13 @@ async function startServer() {
     });
   }
 
-  server.on('close', () => bluetoothAudioMonitor.stop());
+  server.on('close', () => {
+    bluetoothAudioMonitor.stop();
+    virtualMic.dispose();
+  });
   const gracefulShutdown = () => {
     bluetoothAudioMonitor.stop();
+    virtualMic.dispose();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 1500).unref();
   };

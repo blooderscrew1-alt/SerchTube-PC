@@ -12,6 +12,9 @@ interface GamepadControlsProps {
 /**
  * Hook para soportar Mandos y Controles USB / Bluetooth (Xbox, PlayStation, Mandos genéricos, Volantes)
  * Permite cambiar el volumen EXCLUSIVO de la aplicación SerchTube sin alterar el volumen de Windows.
+ *
+ * Rendimiento: el bucle de sondeo solo corre cuando hay al menos un mando conectado Y la
+ * pestaña está visible. Con la pestaña oculta o sin mandos no consume ningún frame.
  */
 export function useGamepadControls({
   onVolumeStep,
@@ -51,26 +54,66 @@ export function useGamepadControls({
     const lastVolumeRepeatTime = { up: 0, down: 0 };
     let animationFrameId: number | null = null;
 
+    const isDocumentVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const anyGamepadConnected = () => {
+      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const gp of gamepads) {
+        if (gp && gp.connected) return true;
+      }
+      return false;
+    };
+    const stopPolling = () => {
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+    };
+    const ensurePolling = () => {
+      if (animationFrameId === null && isDocumentVisible() && anyGamepadConnected()) {
+        animationFrameId = requestAnimationFrame(pollGamepads);
+      }
+    };
+
     const handleGamepadConnected = (e: GamepadEvent) => {
       const name = e.gamepad.id ? e.gamepad.id.replace(/\s*\(Vendor:.*$/, '') : 'Control';
-      console.log(`[Gamepad] 🎮 Conectado: ${name} (Índice: ${e.gamepad.index})`);
+      console.log(`[Gamepad] 🎮 Conectado: ${name} (índice: ${e.gamepad.index})`);
       callbacksRef.current.onNotify?.(`🎮 Control conectado: ${name}`);
+      ensurePolling();
     };
 
     const handleGamepadDisconnected = (e: GamepadEvent) => {
-      console.log(`[Gamepad] 🎮 Desconectado (Índice: ${e.gamepad.index})`);
+      console.log(`[Gamepad] 🎮 Desconectado (índice: ${e.gamepad.index})`);
       callbacksRef.current.onNotify?.('🎮 Control desconectado');
+      for (const key of Array.from(prevButtonStates.keys())) {
+        if (Math.floor(key / 100) === e.gamepad.index) prevButtonStates.delete(key);
+      }
+      if (!anyGamepadConnected()) {
+        stopPolling();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (isDocumentVisible()) {
+        ensurePolling();
+      } else {
+        stopPolling();
+      }
     };
 
     window.addEventListener('gamepadconnected', handleGamepadConnected);
     window.addEventListener('gamepaddisconnected', handleGamepadDisconnected);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const pollGamepads = () => {
+      animationFrameId = null;
+      if (!isDocumentVisible()) return;
       const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
       const now = performance.now();
+      let connectedCount = 0;
 
       for (const gp of gamepads) {
         if (!gp || !gp.connected) continue;
+        connectedCount++;
 
         const isPressed = (index: number) => {
           const btn = gp.buttons[index];
@@ -130,17 +173,20 @@ export function useGamepadControls({
         checkTriggerOnce(14, () => callbacksRef.current.onPreviousTrack());
       }
 
-      animationFrameId = requestAnimationFrame(pollGamepads);
+      // Solo seguir sondeando si hay un mando conectado y la pestaña está visible.
+      if (connectedCount > 0 && isDocumentVisible()) {
+        animationFrameId = requestAnimationFrame(pollGamepads);
+      }
     };
 
-    animationFrameId = requestAnimationFrame(pollGamepads);
+    // Arrancar solo si ya hay un mando conectado al montar.
+    ensurePolling();
 
     return () => {
       window.removeEventListener('gamepadconnected', handleGamepadConnected);
       window.removeEventListener('gamepaddisconnected', handleGamepadDisconnected);
-      if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stopPolling();
     };
   }, []);
 }

@@ -240,11 +240,22 @@ function useGamepadControls({
 
     const startPolling = () => {
       if (pollTimer !== null) return;
+      // Con la pestaña oculta no malgastamos CPU sondeando mandos 30 veces por segundo.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       pollGamepads();
       if (pollTimer === null && Array.from(navigator.getGamepads?.() || []).some(gp => gp && gp.connected)) {
         pollTimer = window.setInterval(pollGamepads, POLL_INTERVAL);
       }
     };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopPolling();
+      } else if (Array.from(navigator.getGamepads?.() || []).some(gp => gp && gp.connected)) {
+        startPolling();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // Si el mando ya estaba conectado antes de montar la app, arrancar el sondeo.
     startPolling();
@@ -252,6 +263,7 @@ function useGamepadControls({
     return () => {
       window.removeEventListener('gamepadconnected', handleGamepadConnected);
       window.removeEventListener('gamepaddisconnected', handleGamepadDisconnected);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       stopPolling();
     };
   }, []); // Dependency array vacío: usamos refs en lugar de dependencias reactivas
@@ -1271,6 +1283,10 @@ export default function App() {
 
   // Main Auto-Shutdown Scheduling Loop (Checks every second)
   useEffect(() => {
+    // Sin apagado automático activo (y sin cuenta de prueba/aviso en curso) no hace falta ningún timer.
+    if (!autoShutdownConfig.enabled && !shutdownWarningState.isTesting && !shutdownWarningState.isOpen) {
+      return;
+    }
     const timer = setInterval(() => {
       // If testing countdown is active, tick it down
       if (shutdownWarningState.isTesting && shutdownWarningState.remainingSeconds > 0) {
@@ -1623,6 +1639,7 @@ export default function App() {
 
   const [isScreensaverActive, setIsScreensaverActive] = useState<boolean>(false);
   const [satelliteCommandNotification, setSatelliteCommandNotification] = useState<{ nodeName: string; text?: string; timestamp: number } | null>(null);
+  const lastDirectMicActiveRef = useRef<boolean>(false);
 
   // Auto-hide mouse cursor and clear sticky hover highlights on idle (solo en el HOST).
   // En el mando/satélite del teléfono NO se oculta nada: allí no hay cursor y ocultar
@@ -1887,6 +1904,38 @@ export default function App() {
           setSystemStatus('satellite_active');
         } else {
           setSystemStatus('idle');
+        }
+      },
+      onDirectMicStatus: (status) => {
+        const wasActive = lastDirectMicActiveRef.current;
+        lastDirectMicActiveRef.current = status.active;
+        if (status.active) {
+          setSystemStatus('satellite_active');
+          if (!wasActive) {
+            setSatelliteCommandNotification({
+              nodeName: `🎙️ ${status.nodeName || 'Satélite Android'}`,
+              text: status.device
+                ? `Micrófono directo activo en el PC (${status.device})`
+                : 'Micrófono directo activo en el PC',
+              timestamp: Date.now()
+            });
+          }
+        } else if (wasActive) {
+          setSystemStatus((prev) => (prev === 'satellite_active' ? 'idle' : prev));
+          setSatelliteCommandNotification({
+            nodeName: '🎙️ Micrófono directo',
+            text: 'Transmisión del satélite finalizada',
+            timestamp: Date.now()
+          });
+        } else if (status.error) {
+          const detail = status.error === 'VB_CABLE_NOT_FOUND'
+            ? 'Falta el cable virtual VB-Cable en el PC para usar el micrófono directo'
+            : `No se pudo activar el micrófono directo (${status.error})`;
+          setSatelliteCommandNotification({
+            nodeName: '🎙️ Micrófono directo',
+            text: detail,
+            timestamp: Date.now()
+          });
         }
       }
     });

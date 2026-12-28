@@ -754,7 +754,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
         />
 
         {/* Top Satellite Bar */}
-        <div className="relative z-20 flex items-center justify-between border-b border-white/10 pb-4 mb-5 bg-black/80 backdrop-blur-md">
+        <div className="relative z-20 flex items-center justify-between border-b border-white/10 pb-4 mb-5 bg-black/80">
           <div
             className="flex items-center gap-3 cursor-pointer group select-none"
             onClick={() => setIsHostScannerOpen(true)}
@@ -849,7 +849,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
 
 
           {/* 1. SILENT SEARCH & REMOTE COMMANDER BAR (BÚSQUEDA EN LA PARTE SUPERIOR) */}
-          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-md flex flex-col gap-2.5">
+          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col gap-2.5">
             <span className="text-xs font-bold text-gray-400 tracking-wider uppercase flex items-center justify-between">
               <span className="flex items-center gap-2">
                 <Search size={14} className="text-red-500" /> BÚSQUEDA Y AGREGAR A LA COLA
@@ -1124,7 +1124,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
           </div>
 
           {/* 2. NOW PLAYING CARD & MULTIMEDIA CONTROLS */}
-          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-5 shadow-2xl backdrop-blur-md flex flex-col gap-4">
+          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-gray-400 tracking-wider uppercase flex items-center gap-2">
                 <Music size={14} className="text-red-500" /> REPRODUCCIÓN EN COCHE
@@ -1245,7 +1245,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
           </div>
 
           {/* 2. PLAYLIST QUEUE: PRÓXIMAS 20 CANCIONES (CON MINIATURA Y NOMBRE) */}
-          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-md flex flex-col gap-3">
+          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 rounded-lg bg-red-600/20 text-red-500 border border-red-500/30">
@@ -1545,7 +1545,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
           </div>
 
           {/* 3. VEHICLE VOLUME CONTROL CENTER (0 - 15) */}
-          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-5 shadow-2xl backdrop-blur-md flex flex-col gap-3">
+          <div className="bg-zinc-900/90 border border-white/10 rounded-2xl p-5 shadow-2xl flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-gray-400 tracking-wider uppercase flex items-center gap-2">
                 <Volume2 size={14} className="text-red-500" /> VOLUMEN DEL VEHÍCULO
@@ -2061,7 +2061,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
 
           {/* Unified Header Popover Dropdown */}
           {showTopMenu && (
-            <div className="absolute right-0 top-12 w-64 bg-black/95 backdrop-blur-2xl p-2 rounded-2xl border border-white/20 shadow-2xl z-50 animate-fadeIn flex flex-col gap-1 text-xs">
+            <div className="absolute right-0 top-12 w-64 bg-black/95 p-2 rounded-2xl border border-white/20 shadow-2xl z-50 animate-fadeIn flex flex-col gap-1 text-xs">
               <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between">
                 <span className="font-bold text-white text-[10px] uppercase tracking-wider font-mono">Herramientas</span>
                 <button
@@ -2278,7 +2278,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
       {/* Floating Visual Controls Popover (Single Modal, clean and non-overlapping) */}
       {showVisualControls && (
         <div className="fixed bottom-28 sm:bottom-32 left-4 sm:left-6 z-40 animate-fadeIn max-w-[95vw] sm:max-w-none">
-          <div className="flex flex-col gap-2.5 bg-black/95 backdrop-blur-2xl px-4 py-3 rounded-2xl border border-white/20 shadow-2xl text-xs font-mono max-h-[80vh] overflow-y-auto">
+          <div className="flex flex-col gap-2.5 bg-black/95 px-4 py-3 rounded-2xl border border-white/20 shadow-2xl text-xs font-mono max-h-[80vh] overflow-y-auto">
             {/* Header / Activator for Wave & Mic Animations */}
             <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/5 border border-white/10">
               <div className="flex items-center gap-2">
@@ -2710,7 +2710,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
       >
         {/* Top Control Banner when Layout Edit Mode is Active */}
         {isEditingBottomBar && (
-          <div className="w-full max-w-[1920px] mx-auto mb-4 p-3 rounded-2xl bg-black/95 backdrop-blur-2xl border border-red-500/70 shadow-[0_0_35px_rgba(220,38,38,0.35)] flex flex-wrap items-center justify-between gap-3 text-xs animate-fadeIn">
+          <div className="w-full max-w-[1920px] mx-auto mb-4 p-3 rounded-2xl bg-black/95 border border-red-500/70 shadow-[0_0_35px_rgba(220,38,38,0.35)] flex flex-wrap items-center justify-between gap-3 text-xs animate-fadeIn">
             <div className="flex items-center gap-2.5 text-white font-mono">
               <span className="flex h-2.5 w-2.5 relative">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
@@ -3140,7 +3140,7 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
           className="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-2 animate-fadeIn"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex flex-col gap-2.5 p-3 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/15 shadow-2xl">
+          <div className="flex flex-col gap-2.5 p-3 rounded-2xl bg-black/85 border border-white/15 shadow-2xl">
             <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-gray-400">
               <Sliders size={12} className="text-red-500" />
               <span>Ajustes del video</span>

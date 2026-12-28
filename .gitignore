@@ -21,3 +21,18 @@ logs/
 # Runtime local del monitor Bluetooth (helper generado y prioridades por PC)
 .serchtube-runtime/
 serchtube-bluetooth.json
+
+# Cliente Android de microfono satelite (mic-client): artefactos de compilacion y firmas locales
+mic-client/.gradle/
+mic-client/.kotlin/
+mic-client/.idea/
+mic-client/build/
+mic-client/app/build/
+mic-client/**/build/
+mic-client/local.properties
+mic-client/debug.keystore
+mic-client/*.jks
+mic-client/*.keystore
+mic-client/.env
+mic-client/captures/
+*.iml

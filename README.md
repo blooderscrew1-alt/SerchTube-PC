@@ -124,6 +124,48 @@ Mantenimiento de las Releases (cada una pesa ~36 MB entre los dos `.exe`):
 - La URL fija `releases/latest/download/...` siempre apunta a la Release más nueva, así
   que limpiar las viejas no rompe ninguna descarga.
 
+## Micrófono directo desde el móvil (satélite Android)
+
+La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
+`public/SerchMicClient.apk` y `public/SerchMicClient-1.1.apk`) convierte el teléfono en un
+**micrófono inalámbrico más para la PC**.
+
+1. En el PC instala **VB-Cable** (gratuito, requiere administrador): https://vb-audio.com/Cable
+   Windows mostrará el micrófono virtual **"CABLE Output"**.
+2. Instala el APK en el teléfono y conéctalo al PC (Wi-Fi o QR de emparejamiento).
+3. En Ajustes de la app activa **"Micrófono directo del teléfono"**.
+4. Cuando el teléfono oiga la palabra clave (por defecto *"Música"*), enviará el audio PCM
+   (16 kHz mono) por el WebSocket al PC; el servidor lo reproduce en **"CABLE Input"** y
+   Windows lo expone como **"CABLE Output"**.
+5. En SerchTube (o en cualquier otra app: Discord, juegos, navegador) elige **"CABLE Output"**
+   como micrófono de entrada.
+
+Detalles:
+
+- No se transcribe ni se interpreta nada en el teléfono en este modo: solo viaja el audio.
+- La transmisión se corta sola tras ~1,5 s de silencio, a los 20 s como máximo o si se pierde
+  la conexión; luego el teléfono vuelve a escuchar la palabra clave.
+- Solo hay un emisor activo a la vez (el último satélite que activó el modo); así pueden
+  convivir varios teléfonos en la casa sin mezclar audio.
+- El puente de audio es `scripts/virtual-mic-bridge.ps1` (se lanza solo desde el servidor,
+  `virtualMic.ts`). Estado: `GET /api/virtual-mic/status`. Si falta VB-Cable el servidor
+  responde con `VB_CABLE_NOT_FOUND` y la app del móvil lo avisa.
+- El APK incluido está firmado con clave de depuración local: si tenías instalada la
+  versión anterior de AI Studio, desinstálala antes de instalar esta.
+
+### Compilar la app Android (opcional)
+
+```powershell
+cd mic-client
+# Requiere JDK 21, Android SDK (platform 36) y Gradle 9.x
+gradle :app:assembleRelease
+# APK en mic-client/app/build/outputs/apk/release/app-release.apk
+Copy-Item app\build\outputs\apk\release\app-release.apk ..\public\SerchMicClient-1.1.apk -Force
+```
+
+Sin keystore propio (`KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` / `KEY_ALIAS`) la
+build de release firma con `debug.keystore` local (ignorado por Git).
+
 ## Búsqueda musical por voz (recuperación escalonada)
 
 El motor `voiceQueryEngine.ts` interpreta lo que se dice por voz antes de buscar:

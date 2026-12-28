@@ -28,6 +28,7 @@ export class NodeSyncService {
   private onCommandReceivedCallback?: (command: any, fromNode: string) => void;
   private onDirectEventCallback?: (eventPayload: any) => void;
   private onSatelliteMicEventCallback?: (data: { nodeId: string; isListening: boolean }) => void;
+  private onDirectMicStatusCallback?: (data: { active: boolean; ready: boolean; device: string; nodeId: string; nodeName: string; error: string }) => void;
   private onConnectionChangeCallback?: (connected: boolean, connectedCount: number) => void;
   private onNodeJoinedCallback?: () => void;
   private connectedNodesCount = 1;
@@ -127,6 +128,7 @@ export class NodeSyncService {
     onCommandReceived?: (command: any, fromNode: string) => void;
     onDirectEvent?: (eventPayload: any) => void;
     onSatelliteMicEvent?: (data: { nodeId: string; isListening: boolean }) => void;
+    onDirectMicStatus?: (data: { active: boolean; ready: boolean; device: string; nodeId: string; nodeName: string; error: string }) => void;
     onConnectionChange?: (connected: boolean, count: number) => void;
     onNodeJoined?: () => void;
   }) {
@@ -135,6 +137,7 @@ export class NodeSyncService {
     this.onCommandReceivedCallback = callbacks.onCommandReceived;
     this.onDirectEventCallback = callbacks.onDirectEvent;
     this.onSatelliteMicEventCallback = callbacks.onSatelliteMicEvent;
+    this.onDirectMicStatusCallback = callbacks.onDirectMicStatus;
     this.onConnectionChangeCallback = callbacks.onConnectionChange;
     this.onNodeJoinedCallback = callbacks.onNodeJoined;
   }
@@ -303,6 +306,15 @@ export class NodeSyncService {
             }
           } else if (msg.type === 'satellite_mic_event') {
             this.onSatelliteMicEventCallback?.(msg.payload);
+          } else if (msg.type === 'direct_mic_status') {
+            this.onDirectMicStatusCallback?.({
+              active: !!msg.active,
+              ready: !!msg.ready,
+              device: msg.device || '',
+              nodeId: msg.nodeId || '',
+              nodeName: msg.nodeName || 'Satélite Android',
+              error: msg.error || ''
+            });
           } else if (msg.type === 'registration_confirmed') {
             this.isConnected = true;
             if (typeof msg.connectedCount === 'number') {
