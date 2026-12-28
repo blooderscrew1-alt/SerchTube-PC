@@ -1637,6 +1637,74 @@
   transform: scale(0.9);
 }
 
+/* Lupe de búsqueda: anillo y halo arcoíris para que destaque sobre el mando. */
+.mr-search-rainbow {
+  isolation: isolate;
+}
+
+.mr-dock .mr-search-rainbow {
+  position: relative;
+}
+
+.mr-search-rainbow::before,
+.mr-search-rainbow::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    #ff3d81,
+    #ff9d3d,
+    #ffe45e,
+    #45f59b,
+    #32d9ff,
+    #6274ff,
+    #d65cff,
+    #ff3d81
+  );
+  animation: mrSearchRainbowSpin 3.8s linear infinite;
+}
+
+.mr-search-rainbow::before {
+  inset: -4px;
+  z-index: -1;
+  filter: blur(7px) saturate(145%);
+  opacity: 0.9;
+}
+
+.mr-search-rainbow::after {
+  inset: -3px;
+  padding: 2px;
+  opacity: 0.95;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.mr-search-rainbow svg {
+  position: relative;
+  z-index: 1;
+}
+
+.mr-search-rainbow:hover::before,
+.mr-search-rainbow:focus-visible::before {
+  filter: blur(8px) saturate(170%);
+  opacity: 1;
+}
+
+@keyframes mrSearchRainbowSpin {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mr-search-rainbow::before,
+  .mr-search-rainbow::after {
+    animation: none;
+  }
+}
+
 .mr-now {
   padding-top: 10px;
 }

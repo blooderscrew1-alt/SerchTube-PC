@@ -83,7 +83,7 @@ function getInitialTheme(): 'light' | 'dark' {
 const WAVE_BARS = [18, 30, 24, 44, 34, 22, 40, 52, 28, 18, 38, 46, 24, 32, 20, 42, 30, 16];
 
 const ANDROID_APK_URL =
-  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchTubeRemote-1.7.apk';
+  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchTubeRemote-1.8.apk';
 
 export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
   playerState,
@@ -222,7 +222,7 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
     if (result === 'manual') setInstallOpen(true);
   };
 
-  const callApkHost = (method: 'searchAnotherHost' | 'enterHostManually' | 'scanHostQr') => {
+  const callApkHost = (method: 'searchAnotherHost' | 'enterHostManually' | 'scanHostQr' | 'checkForUpdates') => {
     try {
       const bridge = (window as any).SerchTubeHost;
       if (bridge && typeof bridge[method] === 'function') bridge[method]();
@@ -533,6 +533,9 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
                         <button type="button" onClick={() => { callApkHost('enterHostManually'); setMenuOpen(false); }}>
                           <Keyboard size={15} /> Ingresar host manual
                         </button>
+                        <button type="button" onClick={() => { callApkHost('checkForUpdates'); setMenuOpen(false); }}>
+                          <RefreshCw size={15} /> Buscar actualización
+                        </button>
                       </>
                     )}
                   </div>
@@ -627,7 +630,7 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
             <button type="button" className={screen === 'queue' ? 'is-active' : ''} onClick={() => setScreen('queue')} aria-label="Cola">
               <Home size={19} />
             </button>
-            <button type="button" className={screen === 'search' ? 'is-active' : ''} onClick={() => setScreen('search')} aria-label="Buscar">
+            <button type="button" className={`mr-search-rainbow ${screen === 'search' ? 'is-active' : ''}`} onClick={() => setScreen('search')} aria-label="Buscar">
               <Search size={20} />
             </button>
             <button type="button" className={screen === 'player' ? 'is-active' : ''} onClick={() => setScreen('player')} aria-label="Reproductor">
@@ -694,6 +697,9 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
                         <button type="button" onClick={() => { callApkHost('enterHostManually'); setMenuOpen(false); }}>
                           <Keyboard size={15} /> Ingresar host manual
                         </button>
+                        <button type="button" onClick={() => { callApkHost('checkForUpdates'); setMenuOpen(false); }}>
+                          <RefreshCw size={15} /> Buscar actualización
+                        </button>
                       </>
                     )}
                   </div>
@@ -729,7 +735,7 @@ export const MobileRemoteUI: React.FC<MobileRemoteUIProps> = ({
               </button>
               <button
                 type="button"
-                className="mr-deck-orb mr-deck-orb-right"
+                className="mr-deck-orb mr-deck-orb-right mr-search-rainbow"
                 aria-label="Buscar música"
                 title="Buscar música"
                 onClick={() => setScreen('search')}

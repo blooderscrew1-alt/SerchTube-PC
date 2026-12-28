@@ -2,11 +2,13 @@ package com.serchtube.remote;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -16,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -40,16 +43,21 @@ import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -74,6 +82,10 @@ public class MainActivity extends Activity {
     private static final String KEY_HOST = "host";
     private static final String VERSION_URL =
             "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/android-version.json";
+    private static final String UPDATE_DIR = "updates";
+    private static final String APK_MIME = "application/vnd.android.package-archive";
+    private static final int MAX_METADATA_BYTES = 32 * 1024;
+    private static final int MAX_APK_BYTES = 150 * 1024 * 1024;
     private static final int BG = Color.rgb(13, 11, 18);
     private static final int FG = Color.rgb(248, 243, 255);
     private static final int MUTED = Color.rgb(180, 170, 200);
@@ -86,6 +98,26 @@ public class MainActivity extends Activity {
     private Runnable retryRunnable;
     private String retryOrigin;
     private TextView retryStatus;
+    private AlertDialog updateDialog;
+    private ProgressDialog updateProgressDialog;
+    private boolean updateInProgress;
+
+    /** Datos mínimos del archivo de versión publicado en GitHub. */
+    private static final class UpdateInfo {
+        final long versionCode;
+        final String versionName;
+        final String apkUrl;
+        final String sha256;
+        final String notes;
+
+        UpdateInfo(long versionCode, String versionName, String apkUrl, String sha256, String notes) {
+            this.versionCode = versionCode;
+            this.versionName = versionName;
+            this.apkUrl = apkUrl;
+            this.sha256 = sha256;
+            this.notes = notes;
+        }
+    }
 
     /** Puente que usa el menú de tres puntos del mando para cambiar de host. */
     private class HostBridge {
@@ -119,6 +151,17 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /** Opción "Buscar actualización" del menú del mando. */
+        @JavascriptInterface
+        public void checkForUpdates() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    MainActivity.this.checkForUpdates(true);
+                }
+            });
+        }
     }
 
     @Override
@@ -135,7 +178,11 @@ public class MainActivity extends Activity {
             discoverHosts(true, null);
         }
 
-        checkForUpdates();
+        // La comprobación automática es una sola por inicio real de la activity.
+        // Una recreación (rotación, cambio de tema, etc.) trae savedInstanceState.
+        if (savedInstanceState == null) {
+            checkForUpdates(false);
+        }
     }
 
     /** Primer arranque con host guardado: probarlo antes de escanear toda la red. */
@@ -159,72 +206,406 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /** Consulta GitHub en segundo plano; solo muestra diálogo si hay versión nueva. */
-    private void checkForUpdates() {
+    /**
+     * Consulta GitHub en segundo plano. Las comprobaciones automáticas son
+     * silenciosas si no hay novedades o falla la red; las manuales sí informan
+     * del resultado. Solo puede haber una comprobación o descarga activa.
+     */
+    private void checkForUpdates(final boolean manual) {
+        if (updateInProgress) {
+            if (manual) Toast.makeText(this, "Ya hay una comprobación o descarga en curso.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        updateInProgress = true;
+        if (manual) showUpdateCheckingDialog();
+
         new Thread(new Runnable() {
             @Override
             public void run() {
-                HttpURLConnection connection = null;
+                UpdateInfo found = null;
+                String error = null;
                 try {
-                    URL url = new URL(VERSION_URL + "?t=" + System.currentTimeMillis());
-                    connection = (HttpURLConnection) url.openConnection();
-                    connection.setConnectTimeout(3500);
-                    connection.setReadTimeout(3500);
-                    connection.setRequestMethod("GET");
-                    connection.setInstanceFollowRedirects(true);
-                    if (connection.getResponseCode() != 200) return;
-
-                    InputStream input = connection.getInputStream();
-                    ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    byte[] buffer = new byte[1024];
-                    int read;
-                    while ((read = input.read(buffer)) > 0) {
-                        output.write(buffer, 0, read);
-                        if (output.size() > 16384) break;
+                    found = fetchLatestUpdate();
+                } catch (Exception e) {
+                    error = e.getMessage();
+                }
+                final UpdateInfo result = found;
+                final String failure = error;
+                updateInProgress = false;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        dismissUpdateDialog();
+                        if (isFinishing() || isDestroyed()) return;
+                        if (result != null) {
+                            showAvailableUpdateDialog(result);
+                        } else if (manual && failure != null) {
+                            showUpdateError("No se pudo comprobar si hay una actualización. Revisa tu conexión e inténtalo de nuevo.", null, true);
+                        } else if (manual) {
+                            showUpToDateDialog();
+                        }
                     }
-                    input.close();
+                });
+            }
+        }).start();
+    }
 
-                    JSONObject json = new JSONObject(output.toString("UTF-8"));
-                    final int latestCode = json.optInt("versionCode", 0);
-                    final String latestName = json.optString("versionName", "");
-                    final String apkUrl = json.optString("apkUrl", "");
+    private long currentVersionCode() throws Exception {
+        PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
 
-                    PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-                    int currentCode = Build.VERSION.SDK_INT >= 28
-                            ? (int) info.getLongVersionCode()
-                            : info.versionCode;
+    private static boolean isAllowedGitHubHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.equals("github.com") || h.endsWith(".githubusercontent.com");
+    }
 
-                    if (latestCode <= currentCode || !apkUrl.startsWith("https://")) return;
-                    if (isFinishing()) return;
+    /** Sigue redirecciones solo entre hosts HTTPS de GitHub. */
+    private static HttpURLConnection openGitHubConnection(String rawUrl) throws IOException {
+        String current = rawUrl;
+        for (int redirect = 0; redirect <= 5; redirect++) {
+            URL url = new URL(current);
+            if (!"https".equalsIgnoreCase(url.getProtocol()) || !isAllowedGitHubHost(url.getHost())) {
+                throw new IOException("La dirección de descarga no pertenece a GitHub.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("User-Agent", "SerchTubeRemote-Android");
+            int code = connection.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.length() == 0) {
+                    throw new IOException("GitHub devolvió una redirección sin destino.");
+                }
+                current = new URL(url, location).toString();
+                continue;
+            }
+            return connection;
+        }
+        throw new IOException("GitHub devolvió demasiadas redirecciones.");
+    }
 
+    /** Devuelve la versión publicada si es más nueva; null si ya estamos al día. */
+    private UpdateInfo fetchLatestUpdate() throws Exception {
+        HttpURLConnection connection = openGitHubConnection(VERSION_URL + "?t=" + System.currentTimeMillis());
+        try {
+            if (connection.getResponseCode() != 200) throw new IOException("GitHub no respondió correctamente.");
+            InputStream input = connection.getInputStream();
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int read;
+            try {
+                while ((read = input.read(buffer)) > 0) {
+                    output.write(buffer, 0, read);
+                    if (output.size() > MAX_METADATA_BYTES) throw new IOException("Los datos de versión son demasiado grandes.");
+                }
+            } finally {
+                input.close();
+            }
+
+            JSONObject json = new JSONObject(output.toString("UTF-8"));
+            long latestCode = json.optLong("versionCode", 0);
+            if (latestCode <= currentVersionCode()) return null;
+
+            String latestName = json.optString("versionName", "").trim();
+            if (latestName.length() == 0) latestName = String.valueOf(latestCode);
+            String apkUrl = json.optString("apkUrl", "").trim();
+            URL apk = new URL(apkUrl);
+            if (!"https".equalsIgnoreCase(apk.getProtocol()) || !isAllowedGitHubHost(apk.getHost())
+                    || !apk.getPath().toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                throw new IOException("La dirección del APK no es válida.");
+            }
+            String sha256 = json.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+            if (!sha256.matches("[0-9a-f]{64}")) {
+                throw new IOException("La actualización no incluye una huella SHA-256 válida.");
+            }
+            String notes = json.optString("notes", "").trim();
+            if (notes.length() > 500) notes = notes.substring(0, 500) + "…";
+            return new UpdateInfo(latestCode, latestName, apkUrl, sha256, notes);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private void showUpdateCheckingDialog() {
+        dismissUpdateDialog();
+        updateDialog = new AlertDialog.Builder(this)
+                .setTitle("Buscando actualizaciones")
+                .setMessage("Consultando GitHub…")
+                .setCancelable(false)
+                .show();
+    }
+
+    private void showUpToDateDialog() {
+        dismissUpdateDialog();
+        String version = "";
+        try {
+            version = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        updateDialog = new AlertDialog.Builder(this)
+                .setTitle("SerchTube Remote está al día")
+                .setMessage("Ya tienes la última versión disponible" + version + ".")
+                .setPositiveButton("Cerrar", null)
+                .show();
+    }
+
+    private void showAvailableUpdateDialog(final UpdateInfo info) {
+        dismissUpdateDialog();
+        String message = "Hay una nueva versión de SerchTube Remote (" + info.versionName + ").";
+        if (info.notes.length() > 0) message += "\n\n" + info.notes;
+        message += "\n\nSe descargará directamente desde GitHub y se abrirá el instalador de Android. Tus datos se conservan.";
+        updateDialog = new AlertDialog.Builder(this)
+                .setTitle("Actualización disponible")
+                .setMessage(message)
+                .setPositiveButton("Actualizar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        startUpdateDownload(info);
+                    }
+                })
+                .setNegativeButton("Más tarde", null)
+                .show();
+    }
+
+    private void showUpdateError(String message, final UpdateInfo retryDownload, final boolean retryCheck) {
+        dismissUpdateDialog();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("No se pudo actualizar")
+                .setMessage(message)
+                .setPositiveButton("Cerrar", null);
+        if (retryDownload != null) {
+            builder.setNeutralButton("Reintentar", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    startUpdateDownload(retryDownload);
+                }
+            });
+        } else if (retryCheck) {
+            builder.setNeutralButton("Reintentar", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    checkForUpdates(true);
+                }
+            });
+        }
+        updateDialog = builder.show();
+    }
+
+    private void dismissUpdateDialog() {
+        if (updateDialog != null) {
+            try {
+                if (updateDialog.isShowing()) updateDialog.dismiss();
+            } catch (Exception ignored) {
+            }
+            updateDialog = null;
+        }
+    }
+
+    private void showDownloadProgressDialog() {
+        updateProgressDialog = new ProgressDialog(this);
+        updateProgressDialog.setTitle("Descargando actualización");
+        updateProgressDialog.setMessage("Conectando con GitHub…");
+        updateProgressDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        updateProgressDialog.setMax(100);
+        updateProgressDialog.setProgress(0);
+        updateProgressDialog.setCancelable(false);
+        updateProgressDialog.setCanceledOnTouchOutside(false);
+        updateProgressDialog.show();
+    }
+
+    private void dismissDownloadProgressDialog() {
+        if (updateProgressDialog != null) {
+            try {
+                if (updateProgressDialog.isShowing()) updateProgressDialog.dismiss();
+            } catch (Exception ignored) {
+            }
+            updateProgressDialog = null;
+        }
+    }
+
+    private static String formatMegabytes(long bytes) {
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private static String sha256Hex(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        InputStream input = new java.io.FileInputStream(file);
+        try {
+            byte[] buffer = new byte[16384];
+            int read;
+            while ((read = input.read(buffer)) > 0) digest.update(buffer, 0, read);
+        } finally {
+            input.close();
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return hex.toString();
+    }
+
+    /** Comprueba integridad, paquete y versión antes de ofrecer el APK al instalador. */
+    private void verifyDownloadedApk(File file, UpdateInfo info) throws Exception {
+        if (!file.isFile() || file.length() <= 0) throw new IOException("El APK descargado está vacío.");
+        if (!info.sha256.equalsIgnoreCase(sha256Hex(file))) {
+            throw new IOException("El APK descargado no supera la verificación de integridad.");
+        }
+        PackageInfo archive = getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+        if (archive == null || !getPackageName().equals(archive.packageName)) {
+            throw new IOException("El archivo descargado no corresponde a SerchTube Remote.");
+        }
+        long archiveCode = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+        if (archiveCode != info.versionCode) {
+            throw new IOException("La versión del APK descargado no coincide con la publicada.");
+        }
+    }
+
+    private void startUpdateDownload(final UpdateInfo info) {
+        if (updateInProgress) return;
+        updateInProgress = true;
+        showDownloadProgressDialog();
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File target = null;
+                File part = null;
+                String errorMessage = null;
+                try {
+                    File dir = new File(getFilesDir(), UPDATE_DIR);
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("No se pudo preparar la carpeta de actualizaciones.");
+                    File[] previous = dir.listFiles();
+                    if (previous != null) {
+                        for (File old : previous) {
+                            if (old.isFile()) old.delete();
+                        }
+                    }
+                    String safeName = info.versionName.replaceAll("[^A-Za-z0-9._-]", "_");
+                    target = new File(dir, "SerchTubeRemote-" + safeName + ".apk");
+                    part = new File(dir, "descarga.apk.part");
+                    if (target.exists()) target.delete();
+                    if (part.exists()) part.delete();
+
+                    HttpURLConnection connection = openGitHubConnection(info.apkUrl);
+                    try {
+                        if (connection.getResponseCode() != 200) throw new IOException("GitHub no permitió descargar la actualización.");
+                        long total = connection.getContentLengthLong();
+                        if (total > MAX_APK_BYTES) throw new IOException("El APK publicado es demasiado grande.");
+                        InputStream input = connection.getInputStream();
+                        FileOutputStream output = new FileOutputStream(part);
+                        try {
+                            byte[] buffer = new byte[16384];
+                            long downloaded = 0;
+                            long lastTick = 0;
+                            int read;
+                            while ((read = input.read(buffer)) > 0) {
+                                downloaded += read;
+                                if (downloaded > MAX_APK_BYTES) throw new IOException("El APK publicado es demasiado grande.");
+                                output.write(buffer, 0, read);
+                                long now = System.currentTimeMillis();
+                                if (now - lastTick >= 160 || (total > 0 && downloaded >= total)) {
+                                    lastTick = now;
+                                    final long done = downloaded;
+                                    final long fullSize = total;
+                                    final int percent = total > 0 ? (int) Math.min(100, downloaded * 100 / total) : 0;
+                                    runOnUiThread(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            ProgressDialog p = updateProgressDialog;
+                                            if (p == null || !p.isShowing() || isFinishing() || isDestroyed()) return;
+                                            if (fullSize > 0) {
+                                                p.setProgress(percent);
+                                                p.setMessage(formatMegabytes(done) + " de " + formatMegabytes(fullSize));
+                                            } else {
+                                                p.setMessage(formatMegabytes(done));
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        } finally {
+                            output.close();
+                            input.close();
+                        }
+                    } finally {
+                        connection.disconnect();
+                    }
+
+                    if (!part.renameTo(target)) throw new IOException("No se pudo guardar el APK descargado.");
+                    verifyDownloadedApk(target, info);
+                    final File ready = target;
+                    updateInProgress = false;
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            new AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("Actualización disponible")
-                                    .setMessage("Hay una nueva versión de SerchTube Remote"
-                                            + (latestName.length() > 0 ? " (" + latestName + ")" : "")
-                                            + ". ¿Quieres descargarla?")
-                                    .setPositiveButton("Descargar", new DialogInterface.OnClickListener() {
-                                        @Override
-                                        public void onClick(DialogInterface dialog, int which) {
-                                            try {
-                                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)));
-                                            } catch (Exception ignored) {
-                                            }
-                                        }
-                                    })
-                                    .setNegativeButton("Ahora no", null)
-                                    .show();
+                            dismissDownloadProgressDialog();
+                            if (isFinishing() || isDestroyed()) return;
+                            showReadyToInstallDialog(info, ready);
                         }
                     });
-                } catch (Exception ignored) {
-                    // Sin internet o sin actualización: no se molesta al usuario.
-                } finally {
-                    if (connection != null) connection.disconnect();
+                } catch (Exception e) {
+                    errorMessage = e.getMessage() == null ? "Revisa tu conexión e inténtalo de nuevo." : e.getMessage();
+                    if (part != null) part.delete();
+                    if (target != null) target.delete();
+                    updateInProgress = false;
+                    final String message = errorMessage;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            dismissDownloadProgressDialog();
+                            if (isFinishing() || isDestroyed()) return;
+                            showUpdateError("No se pudo descargar la actualización. " + message, info, false);
+                        }
+                    });
                 }
             }
         }).start();
+    }
+
+    private void showReadyToInstallDialog(final UpdateInfo info, final File file) {
+        dismissUpdateDialog();
+        updateDialog = new AlertDialog.Builder(this)
+                .setTitle("Actualización descargada")
+                .setMessage("SerchTube Remote " + info.versionName + " está listo. Pulsa Instalar y confirma en el instalador de Android. Tus datos se conservan.")
+                .setPositiveButton("Instalar", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        installDownloadedApk(file, info);
+                    }
+                })
+                .setNegativeButton("Más tarde", null)
+                .show();
+    }
+
+    private void installDownloadedApk(final File file, final UpdateInfo info) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "Activa «Permitir apps desconocidas» para SerchTube Remote y pulsa Instalar otra vez.", Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                showUpdateError("No se pudo abrir el permiso de instalación. Actívalo en Ajustes de Android y vuelve a intentarlo.", info, false);
+            }
+            return;
+        }
+        try {
+            Uri uri = new Uri.Builder()
+                    .scheme("content")
+                    .authority(UpdateFileProvider.AUTHORITY)
+                    .appendPath(UPDATE_DIR)
+                    .appendPath(file.getName())
+                    .build();
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, APK_MIME);
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            install.setClipData(ClipData.newRawUri("", uri));
+            startActivity(install);
+        } catch (Exception e) {
+            showUpdateError("No se pudo abrir el instalador de Android. Inténtalo de nuevo.", info, false);
+        }
     }
 
     private int dp(int value) {
@@ -873,6 +1254,24 @@ public class MainActivity extends Activity {
             }
         });
         container.addView(manual);
+
+        Button update = new Button(this);
+        update.setText("Buscar actualización");
+        update.setAllCaps(false);
+        update.setTextSize(13);
+        update.setTextColor(FG);
+        update.setBackgroundColor(Color.rgb(35, 50, 74));
+        update.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                MainActivity.this.checkForUpdates(true);
+            }
+        });
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        updateParams.topMargin = dp(8);
+        updateParams.bottomMargin = dp(8);
+        container.addView(update, updateParams);
 
         Button rescan = new Button(this);
         rescan.setText("Volver a buscar");

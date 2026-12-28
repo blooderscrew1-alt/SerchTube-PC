@@ -1,6 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.2.apk",
-  "notes": "Solo microfono directo del telefono (VB-Cable): sin ajustes de idioma ni reconocimiento de voz. Sintonia Mesh entre satelites y jerarquia de microfonos PC / satelites configurable en el PC."
+  "versionCode": 4,
+  "versionName": "1.3",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.3.apk",
+  "sha256": "508f7a7a8f523c0434bf4db968c8a052059976e238f48db267ca9d4644a443dc",
+  "notes": "Actualizador integrado: descarga el APK desde GitHub, verifica su integridad y abre el instalador. Comprueba una sola vez al iniciar; la opcion manual esta en Ajustes > Actualizaciones."
 }

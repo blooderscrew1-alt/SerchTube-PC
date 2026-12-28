@@ -10,7 +10,13 @@ Contenedor nativo mínimo para el mando de SerchTube.
   - Escanear el QR que muestra la pantalla del host.
   - Buscar otro host y elegir de una lista (sin conectar automáticamente).
   - Ingresar la IP manualmente.
-- Comprueba al iniciar si hay una versión nueva en GitHub y solo muestra un aviso si existe.
+- Comprueba GitHub **una sola vez al iniciar** la app; si hay una versión nueva ofrece
+  actualizar. No vuelve a consultar al reanudar ni con temporizadores.
+- El menú de tres puntos del mando (y la pantalla inicial sin host) incluye
+  **Buscar actualización** para consultar a demanda.
+- Al aceptar, descarga el APK dentro de la app desde GitHub, comprueba su SHA-256, el
+  paquete y la versión, y abre el instalador de Android. La primera vez hay que permitir
+  instalar apps desconocidas para SerchTube Remote.
 - Conserva el host guardado al cerrar la app o perder la conexión.
 - Si el host no responde, muestra “Reconectando…” y reintenta solo cada pocos segundos; no vuelve a pedir escanear el QR.
 - Guarda la IP para abrir directo las próximas veces.
@@ -35,8 +41,14 @@ public/SerchTubeRemote.apk
 
 ## Instalar
 
-El botón de instalar del mando, en Android, descarga ese APK desde GitHub.
-Android pedirá permitir la instalación desde el navegador y confirmar la instalación.
+El botón de instalar del mando, en Android, descarga ese APK desde GitHub. Las
+actualizaciones internas se descargan en la carpeta privada de la app y se comparten con
+el instalador mediante `UpdateFileProvider` (nunca con rutas `file://`).
+
+Para publicar una versión nueva hay que subir el APK a `public/`, actualizar
+`versionCode`/`versionName` en `android/AndroidManifest.xml` y completar `sha256` en
+`public/android-version.json`. El `sha256` es obligatorio para que el actualizador acepte
+el archivo.
 
 La keystore de firma está en `android/keystore/serchtube.keystore` para que las
 actualizaciones futuras puedan instalarse encima sin desinstalar.

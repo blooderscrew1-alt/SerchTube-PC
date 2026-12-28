@@ -127,7 +127,7 @@ Mantenimiento de las Releases (cada una pesa ~36 MB entre los dos `.exe`):
 ## Micrófono directo desde el móvil (satélite Android)
 
 La app Android **Serch Mic Client** (código en `mic-client/`, APK listo en
-`public/SerchMicClient.apk` y `public/SerchMicClient-1.2.apk`) convierte el teléfono en un
+`public/SerchMicClient.apk` y `public/SerchMicClient-1.3.apk`) convierte el teléfono en un
 **micrófono inalámbrico más para la PC**.
 
 1. En el PC instala **VB-Cable** (gratuito, requiere administrador): https://vb-audio.com/Cable
@@ -163,6 +163,15 @@ Detalles:
   responde con `VB_CABLE_NOT_FOUND` y la app del móvil lo avisa.
 - El APK incluido está firmado con clave de depuración local: si tenías instalada la
   versión anterior de AI Studio, desinstálala antes de instalar esta.
+- **Actualizaciones Android**: Serch Mic Client (1.3) y SerchTube Remote (1.8) consultan
+  GitHub una sola vez al iniciar la app; no hay temporizadores ni nuevas consultas al volver
+  de segundo plano. Si hay una versión nueva, la descargan dentro de la app, verifican su
+  SHA-256 y abren el instalador de Android. La primera vez hay que permitir instalar apps
+  desconocidas para esa app. También se puede consultar a demanda desde **Ajustes →
+  Actualizaciones** (Mic Client) o desde el menú **Buscar actualización** (Remote).
+- Al publicar una versión nueva hay que actualizar `public/mic-client-version.json` o
+  `public/android-version.json`: `versionCode`, `versionName`, `apkUrl`, `notes` y el
+  `sha256` del APK. El `sha256` es obligatorio para que el actualizador acepte el archivo.
 
 ### Compilar la app Android (opcional)
 
@@ -171,7 +180,7 @@ cd mic-client
 # Requiere JDK 21, Android SDK (platform 36) y Gradle 9.x
 gradle :app:assembleRelease
 # APK en mic-client/app/build/outputs/apk/release/app-release.apk
-Copy-Item app\build\outputs\apk\release\app-release.apk ..\public\SerchMicClient-1.2.apk -Force
+Copy-Item app\build\outputs\apk\release\app-release.apk ..\public\SerchMicClient-1.3.apk -Force
 ```
 
 Sin keystore propio (`KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` / `KEY_ALIAS`) la

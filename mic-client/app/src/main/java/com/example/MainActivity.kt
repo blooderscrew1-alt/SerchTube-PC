@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,7 @@ import com.example.receiver.ScheduledRebootManager
 import com.example.ui.SearchMicClientApp
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ZenOledBlack
+import com.example.update.UpdateManager
 import com.example.voice.ClientMicState
 import com.example.voice.ClientStateHolder
 import com.example.voice.RemoteMicForegroundService
@@ -94,6 +96,11 @@ class MainActivity : ComponentActivity() {
 
         // Synchronize daily reboot maintenance schedule
         ScheduledRebootManager.scheduleDailyReboot(this)
+
+        // Una sola consulta automática por inicio real (no en recreaciones ni onResume).
+        if (savedInstanceState == null) {
+            UpdateManager.onLaunch(applicationContext)
+        }
 
         setContent {
             MyApplicationTheme {
@@ -166,8 +173,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        UpdateManager.onAppResumed(this)
         hideSystemBars()
         triggerAutoStartIfConfigured()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Volver a pulsar el icono de la app con la tarea ya abierta es un nuevo inicio.
+        UpdateManager.onLaunch(applicationContext)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -187,4 +202,3 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
-

@@ -42,8 +42,7 @@ $unsigned = Join-Path $work 'unsigned.apk'
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link falló' }
 
 Write-Host '3/6 Compilando Java...'
-$sources = @(
-  (Join-Path $androidDir 'src\com\serchtube\remote\MainActivity.java'),
+$sources = @(Get-ChildItem (Join-Path $androidDir 'src') -Recurse -Filter '*.java' | ForEach-Object { $_.FullName }) + @(
   (Join-Path $gen 'com\serchtube\remote\R.java')
 )
 & (Join-Path $javaHome 'bin\javac.exe') --release 11 -classpath "$androidJar;$zxingJar" -d $classes $sources

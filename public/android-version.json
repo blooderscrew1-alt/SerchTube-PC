@@ -1,6 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchTubeRemote-1.7.apk",
-  "notes": "Reconexion automatica sin perder el host, QR del host y actualizaciones."
+  "versionCode": 9,
+  "versionName": "1.8",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchTubeRemote-1.8.apk",
+  "sha256": "d0fc13068bd61297df62b23cd3b251cf41e52ae9c3be23c33586c02e873ad049",
+  "notes": "Actualizador integrado: descarga el APK desde GitHub, verifica su integridad y abre el instalador. Comprueba una vez al iniciar y ofrece la opcion manual en el menu."
 }

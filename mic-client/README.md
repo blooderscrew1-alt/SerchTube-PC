@@ -31,6 +31,13 @@ gradle :app:assembleRelease
 - Firma: si existen `KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` / `KEY_ALIAS` se usa
   ese keystore; si no, se firma con `debug.keystore` local (no se sube a Git).
 - El APK publicado está en `../public/SerchMicClient.apk`.
+- **Actualizaciones**: la app consulta `public/mic-client-version.json` en GitHub una sola
+  vez al iniciar (no en `onResume` ni con temporizadores). En **Ajustes → Actualizaciones**
+  hay un botón manual **Buscar actualización**. Al aceptar, descarga el APK dentro de la
+  app a su carpeta privada, verifica el SHA-256 y el paquete/versión, y abre el instalador
+  mediante `FileProvider`. La primera vez Android pide permitir apps desconocidas.
+- Para publicar una versión hay que subir el APK a `../public/`, actualizar
+  `versionCode`/`versionName` en `app/build.gradle.kts` y completar `sha256` en el JSON.
 
 ## Estructura
 
@@ -40,3 +47,4 @@ gradle :app:assembleRelease
 - `network/RemoteNodeClient.kt`: WebSocket (JSON + tramas binarias PCM).
 - `network/Protocol.kt`, `data/ClientSettings.kt`, `voice/ClientStateHolder.kt`: protocolo, ajustes y estado.
 - `ui/SearchMicClientApp.kt`: interfaz Compose.
+- `update/UpdateManager.kt` y `ui/UpdateDialogs.kt`: comprobación, descarga, verificación e instalación.

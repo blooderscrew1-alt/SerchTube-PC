@@ -158,6 +158,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.ClientSettings
 import com.example.network.NetworkHelper
 import com.example.network.RemoteClientHolder
@@ -178,6 +179,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.ZenOledBlack
+import com.example.update.UpdateManager
 import com.example.voice.ClientMicState
 import com.example.voice.ClientStateHolder
 import com.example.voice.RemoteMicForegroundService
@@ -197,6 +199,7 @@ fun SearchMicClientApp(
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val state by ClientStateHolder.state.collectAsState()
+    val updateState by UpdateManager.state.collectAsState()
     val clientSettings = remember { ClientSettings(context) }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -714,6 +717,10 @@ fun SearchMicClientApp(
         ClientSettingsDialog(
             settings = clientSettings,
             onDismiss = { showSettingsDialog = false },
+            onCheckUpdates = {
+                showSettingsDialog = false
+                UpdateManager.checkManually(context)
+            },
             onTriggerNightModeNow = {
                 manualNightModeOverride = true
                 isNightModeActive = true
@@ -774,6 +781,8 @@ fun SearchMicClientApp(
             }
         )
     }
+
+    UpdateDialogHost(state = updateState)
 
     // Floating RAM & Process Optimizer Banner overlay
     RamOptimizationBannerOverlay(
@@ -2489,6 +2498,7 @@ private fun ClientSettingsDialog(
     settings: ClientSettings,
     onDismiss: () -> Unit,
     onTriggerNightModeNow: () -> Unit,
+    onCheckUpdates: () -> Unit,
     onSave: (
         ip: String,
         room: String,
@@ -3700,6 +3710,45 @@ private fun ClientSettingsDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 if (screenOffCompleteInput) "Probar Pantalla Apagada Ahora" else "Activar Reloj Nocturno Ahora",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Actualizaciones",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            "Versión instalada: ${BuildConfig.VERSION_NAME}. Se comprueba automáticamente una sola vez al iniciar la app; no se vuelve a consultar hasta el próximo inicio salvo que pulses este botón.",
+                            fontSize = 10.sp,
+                            color = TextMuted
+                        )
+                        OutlinedButton(
+                            onClick = { onCheckUpdates() },
+                            modifier = Modifier.fillMaxWidth().testTag("check_updates_btn"),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f))
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = CyanAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Buscar actualización",
+                                color = CyanAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
