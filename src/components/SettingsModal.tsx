@@ -77,7 +77,9 @@ import {
   FileCode,
   Rocket,
   Headphones,
-  Smartphone
+  Smartphone,
+  LayoutGrid,
+  Rows3
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -160,7 +162,24 @@ interface CollapsibleSectionProps {
   onToggle: () => void;
   gradient?: string;
   borderColor?: string;
+  /** Modo cuadícula: cuadro compacto con solo icono, título y descripción breve. */
+  compact?: boolean;
   children: React.ReactNode;
+}
+
+/**
+ * Resumen breve para el modo cuadícula: se queda con la primera idea del texto
+ * (antes del primer punto o viñeta) y lo recorta, para que el cuadro quepa poco.
+ */
+function shortSectionSummary(summary: string): string {
+  const clean = String(summary || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const parts = clean.split(/\s[•·]\s|\.\s+/).filter(Boolean);
+  let text = parts[0] || clean;
+  if (text.length > 76) {
+    text = `${text.slice(0, 76).trimEnd()}…`;
+  }
+  return text;
 }
 
 const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
@@ -173,8 +192,53 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   onToggle,
   gradient = "bg-white/5",
   borderColor = "border-white/10",
+  compact = false,
   children
 }) => {
+  // ─── Modo cuadícula: cuadro compacto (icono + título + descripción breve) ───
+  if (compact) {
+    return (
+      <div
+        className={`rounded-xl border overflow-hidden transition-all duration-200 ${
+          isExpanded
+            ? `col-span-full ${gradient} ${borderColor} shadow-xl ring-1 ring-white/10`
+            : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isExpanded}
+          className="w-full flex items-start gap-2.5 p-3 text-left transition-colors cursor-pointer group select-none"
+        >
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all ${
+              isExpanded
+                ? 'bg-red-600/20 text-red-400 border border-red-500/40'
+                : 'bg-white/5 text-gray-400 border border-white/10 group-hover:text-white group-hover:bg-white/10'
+            }`}
+          >
+            {icon}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] sm:text-xs font-bold text-white truncate group-hover:text-red-400 transition-colors">
+              {title}
+            </div>
+            <p className="text-[10px] text-gray-400 line-clamp-2 mt-0.5 leading-snug">
+              {shortSectionSummary(summary)}
+            </p>
+          </div>
+        </button>
+
+        {isExpanded && (
+          <div className="p-3.5 pt-2 border-t border-white/10 space-y-4 animate-fadeIn">
+            {children}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`rounded-2xl transition-all duration-200 border overflow-hidden ${
@@ -282,6 +346,29 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 }) => {
   // Expandable / collapsible sections state (normally collapsed by default to save screen space)
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+
+  // ─── Modo cuadícula: los ajustes se muestran como cuadros (icono + descripción) ───
+  // Ahorra mucho espacio vertical: en vez de una lista larga, una rejilla de
+  // cuadros compactos. Al pulsar uno, ese cuadro se ensancha y muestra su contenido.
+  const [gridMode, setGridMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('serchtube_settings_grid_mode') === '1';
+    } catch (e) {
+      return false;
+    }
+  });
+
+  const toggleGridMode = () => {
+    setGridMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('serchtube_settings_grid_mode', next ? '1' : '0');
+      } catch (e) {}
+      // Al entrar en cuadícula se Contraen los cuadros para ver la rejilla completa
+      if (next) setExpandedSections({});
+      return next;
+    });
+  };
 
   const toggleSection = (sectionId: string) => {
     setExpandedSections((prev) => ({
@@ -973,7 +1060,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-      <div className="bg-black/95 border border-white/10 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <div className={`bg-black/95 border border-white/10 rounded-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh] transition-all ${gridMode ? 'max-w-4xl' : 'max-w-2xl'}`}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/5">
           <div className="flex items-center gap-3">
@@ -982,28 +1069,56 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white tracking-tight uppercase">Ajustes del Sistema</h2>
-              <p className="text-xs text-gray-400">Pestañas contraíbles para ahorrar espacio • Clic para expandir cada sección</p>
+              <p className="text-xs text-gray-400">
+                {gridMode
+                  ? 'Modo cuadícula: cuadros con icono y descripción breve • Pulsa uno para abrirlo'
+                  : 'Pestañas contraíbles para ahorrar espacio • Clic para expandir cada sección'}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={Object.values(expandedSections).some(Boolean) ? collapseAllSections : expandAllSections}
-              className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-gray-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
-              title={Object.values(expandedSections).some(Boolean) ? "Contraer todas las herramientas" : "Expandir todas las herramientas"}
+              onClick={toggleGridMode}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+                gridMode
+                  ? 'bg-red-600/20 border-red-500/40 text-red-300 hover:bg-red-600/30'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300 hover:text-white'
+              }`}
+              title={gridMode ? 'Ver ajustes en lista (una sección por fila)' : 'Ver ajustes en modo cuadícula (cuadros compactos)'}
             >
-              {Object.values(expandedSections).some(Boolean) ? (
+              {gridMode ? (
                 <>
-                  <ChevronUp size={13} className="text-amber-400" />
-                  <span>Contraer todo</span>
+                  <Rows3 size={13} className="text-red-400" />
+                  <span>Lista</span>
                 </>
               ) : (
                 <>
-                  <ChevronDown size={13} className="text-red-400" />
-                  <span>Expandir todo</span>
+                  <LayoutGrid size={13} className="text-red-400" />
+                  <span>Cuadros</span>
                 </>
               )}
             </button>
+            {!gridMode && (
+              <button
+                type="button"
+                onClick={Object.values(expandedSections).some(Boolean) ? collapseAllSections : expandAllSections}
+                className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-gray-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                title={Object.values(expandedSections).some(Boolean) ? "Contraer todas las herramientas" : "Expandir todas las herramientas"}
+              >
+                {Object.values(expandedSections).some(Boolean) ? (
+                  <>
+                    <ChevronUp size={13} className="text-amber-400" />
+                    <span>Contraer todo</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={13} className="text-red-400" />
+                    <span>Expandir todo</span>
+                  </>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -1015,7 +1130,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="p-6 space-y-6 overflow-y-auto">
+        <div className={gridMode ? 'p-4 sm:p-5 overflow-y-auto grid grid-cols-2 lg:grid-cols-3 gap-3 items-start content-start' : 'p-6 space-y-6 overflow-y-auto'}>
           {/* Section 1: Calidad y Resolución de Reproducción de Video */}
           <CollapsibleSection
             id="video_quality"
@@ -1034,6 +1149,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['video_quality']}
             onToggle={() => toggleSection('video_quality')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-red-950/20 via-black to-white/5"
             borderColor="border-red-500/30"
           >
@@ -1145,6 +1261,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['video_opacity']}
             onToggle={() => toggleSection('video_opacity')}
+            compact={gridMode}
           >
             <p className="text-xs text-gray-400">
               Controla la opacidad del video de YouTube que se reproduce detrás de la animación de ondas.
@@ -1205,6 +1322,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['auto_shutdown']}
             onToggle={() => toggleSection('auto_shutdown')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-red-950/25 via-black to-black"
             borderColor="border-red-500/30"
           >
@@ -1448,6 +1566,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['audio_input']}
             onToggle={() => toggleSection('audio_input')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-red-950/30 via-black to-neutral-900/40"
             borderColor="border-red-500/30"
           >
@@ -1616,6 +1735,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['wake_word']}
             onToggle={() => toggleSection('wake_word')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-red-950/20 via-black to-black"
             borderColor="border-red-500/30"
           >
@@ -1926,6 +2046,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['tts_voice']}
             onToggle={() => toggleSection('tts_voice')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-white/5 to-white/[0.02]"
             borderColor="border-white/10"
           >
@@ -2483,6 +2604,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['voice_personality']}
             onToggle={() => toggleSection('voice_personality')}
+            compact={gridMode}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs text-gray-400">9 estilos de respuesta disponibles para confirmar acciones:</span>
@@ -2564,6 +2686,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['audio_ducking']}
             onToggle={() => toggleSection('audio_ducking')}
+            compact={gridMode}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -2644,6 +2767,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['satellite_mic_only']}
             onToggle={() => toggleSection('satellite_mic_only')}
+            compact={gridMode}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -2723,6 +2847,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['android_mic_client']}
             onToggle={() => toggleSection('android_mic_client')}
+            compact={gridMode}
           >
             <MicClientDownloadCard />
           </CollapsibleSection>
@@ -2749,6 +2874,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
               }
               isExpanded={!!expandedSections['windows_autostart']}
               onToggle={() => toggleSection('windows_autostart')}
+              compact={gridMode}
             >
               <div className="flex items-center justify-between">
                 <div className="pr-4">
@@ -2796,6 +2922,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['bluetooth_monitor']}
             onToggle={() => toggleSection('bluetooth_monitor')}
+            compact={gridMode}
           >
             <BluetoothMonitorPanel />
           </CollapsibleSection>
@@ -2821,6 +2948,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['equalizer']}
             onToggle={() => toggleSection('equalizer')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-red-950/20 via-black to-white/5"
             borderColor="border-red-500/30"
           >
@@ -2900,6 +3028,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['auto_volume']}
             onToggle={() => toggleSection('auto_volume')}
+            compact={gridMode}
             gradient="bg-gradient-to-br from-blue-950/20 to-black/40"
             borderColor="border-blue-500/20"
           >
@@ -3042,6 +3171,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['screensaver']}
             onToggle={() => toggleSection('screensaver')}
+            compact={gridMode}
           >
             <div className="flex items-center justify-between p-3 rounded-xl bg-black/60 border border-white/10">
               <div>
@@ -3855,6 +3985,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['visual_effects']}
             onToggle={() => toggleSection('visual_effects')}
+            compact={gridMode}
           >
             <p className="text-xs text-gray-400">
               Personaliza la opacidad del fondo de la barra de título, barra de información, video y ondas. Las letras y textos se mantienen 100% nítidos y legibles.
@@ -4595,6 +4726,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             }
             isExpanded={!!expandedSections['media_compatibility']}
             onToggle={() => toggleSection('media_compatibility')}
+            compact={gridMode}
           >
             <p className="text-[11px] text-gray-400 leading-relaxed">
               Los cambios de volumen desde teclado o mando ahora actúan <strong className="text-white">directamente sobre el reproductor interno de SerchTube (0 a 15)</strong> con feedback sonoro y visual, evitando mover el mezclador maestro de Windows:
