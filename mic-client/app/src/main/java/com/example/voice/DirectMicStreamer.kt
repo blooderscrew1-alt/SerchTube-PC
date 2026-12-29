@@ -115,8 +115,8 @@ object DirectMicStreamer {
 
                     // El servidor pudo rechazar la transmisión (p. ej. falta VB-Cable en el PC).
                     val serverError = client.lastDirectMicError
-                    if (serverError.isNotBlank()) {
-                        reason = serverError
+                    if (serverError.isNotBlank() || client.directMicPreempted) {
+                        reason = serverError.ifBlank { "REPLACED" }
                         break
                     }
 

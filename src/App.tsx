@@ -823,18 +823,10 @@ export default function App() {
   // abriendo su micrófono de verdad. El reconocedor que solo espera la palabra
   // clave no debe bloquear a los satélites: si la PC no la oyó y un teléfono sí,
   // el teléfono debe poder activar su micrófono aunque la prioridad sea PC.
-  // 🤖 Despertador por satélite: si la ventana de escucha la abrió un nodo con
-  // ACTIVATE_MIC (micActivationSource === 'node'), la PC está escuchando la entrada
-  // virtual (CABLE Output) para transcribir el audio que ese mismo nodo envía por
-  // "micrófono directo". Esa espera NO debe contar como micrófono local en uso: si
-  // contara, con la jerarquía "PC primero" el servidor rechazaría al satélite con
-  // PC_MIC_PRIORITY justo después de despertar a la PC. Las activaciones locales
-  // (palabra clave de la PC, botón, cuenta regresiva) siguen contando igual.
-  const isNodeAwaitingSatellite =
-    micActivationSource === 'node' &&
-    isAwaitingCommandAfterWakeWord &&
-    !isDirectMicActive;
-  const isLocalMicActive = !isNodeAwaitingSatellite && isPcMicInUseForPriority({
+  // Cuando un satélite despierta a la PC, su stream directo se inicia antes de
+  // enviar ACTIVATE_MIC. Para entonces la PC ya debe figurar ocupada mientras
+  // espera la orden: así otro satélite no le quita el micrófono en "PC primero".
+  const isLocalMicActive = isPcMicInUseForPriority({
     isListening,
     isAwaitingCommandAfterWakeWord,
     delayedMicCountdownActive: delayedMicCountdown.active,

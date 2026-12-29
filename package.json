@@ -16,6 +16,7 @@
     "prueba-cola": "tsx scripts/prueba-titulos-cola.ts",
     "prueba-bluetooth": "tsx scripts/prueba-bluetooth.ts",
     "prueba-prioridad-micro": "tsx scripts/prueba-prioridad-micro.ts",
+    "prueba-armonia": "node scripts/prueba-armonia-micro.mjs",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "preview": "vite preview",

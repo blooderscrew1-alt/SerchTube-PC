@@ -75,6 +75,11 @@ class RemoteNodeClient(
     var lastDirectMicError: String = ""
         private set
 
+    /** El servidor reemplazó este stream porque otro satélite tomó el micrófono. */
+    @Volatile
+    var directMicPreempted: Boolean = false
+        private set
+
     @Volatile
     var currentRoom: String = "serchtube-master"
 
@@ -329,6 +334,7 @@ class RemoteNodeClient(
         val ws = activeWebSocket ?: return false
         if (!_isConnected.value) return false
         lastDirectMicError = ""
+        directMicPreempted = false
         val json = JSONObject().apply {
             put("type", "direct_mic_start")
             put("nodeId", nodeId)
@@ -718,6 +724,9 @@ class RemoteNodeClient(
                     val device = json.optString("device", "")
                     val message = json.optString("message", "")
                     val error = json.optString("error", "")
+                    if (error == "REPLACED" && !active) {
+                        directMicPreempted = true
+                    }
                     lastDirectMicError = if (error.isNotBlank() && !active && error != "REPLACED") error else ""
                     ClientStateHolder.updateState {
                         it.copy(
