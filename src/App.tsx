@@ -1940,6 +1940,10 @@ export default function App() {
         if (status.active) {
           setSystemStatus('satellite_active');
           if (!wasActive) {
+            // El micrófono directo del teléfono ya está transmitiendo: la PC debe
+            // entrar en escucha de la orden y atenuar la música aunque no haya
+            // oído la palabra clave ni haya llegado el evento ACTIVATE_MIC.
+            openMicrophoneInstantly('node');
             // Jerarquía "Satélites primero": la PC cede su micrófono local mientras
             // el satélite transmite audio directo. Excepción: si la PC está esperando
             // la orden de un satélite que la despertó (ACTIVATE_MIC), debe seguir

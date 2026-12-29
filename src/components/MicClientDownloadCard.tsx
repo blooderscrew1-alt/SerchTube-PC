@@ -8,8 +8,8 @@ import { Smartphone, Download, Copy, Check, ExternalLink, Cable, Wifi } from 'lu
  * directamente a esa URL para que el teléfono lo descargue con la cámara.
  */
 export const DEFAULT_MIC_CLIENT_APK_URL =
-  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.5.apk';
-export const DEFAULT_MIC_CLIENT_VERSION = '1.5';
+  'https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.6.apk';
+export const DEFAULT_MIC_CLIENT_VERSION = '1.6';
 const MIC_CLIENT_VERSION_ENDPOINT = '/mic-client-version.json';
 const VB_CABLE_URL = 'https://vb-audio.com/Cable/';
 const MIC_CLIENT_SOURCE_URL = 'https://github.com/blooderscrew1-alt/SerchTube-PC/tree/main/mic-client';

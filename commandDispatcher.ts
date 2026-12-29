@@ -1212,6 +1212,14 @@ export class CommandDispatcher {
     // Descifrado de la Intención (Fallback Inteligente)
     // ----------------------------------------------------
     const resolved = resolveIntent(payload);
+    // Los botones táctiles del Mic Client (play/pausa, siguiente, volumen, cola…)
+    // son acciones directas del usuario, no una segunda transcripción de voz.
+    // Nunca deben quedar atrapadas por el arbitraje de turno ni por la
+    // deduplicación de ecos entre teléfonos.
+    const directControl =
+      (payload as any).directControl === true ||
+      (payload as any).payload?.directControl === true ||
+      (payload as any).data?.directControl === true;
 
     // ----------------------------------------------------
     // Arbitraje de Turno Único Multi-Nodo (Primero en llegar de todos gana):
@@ -1297,7 +1305,7 @@ export class CommandDispatcher {
       return;
     }
 
-    if (!isVolumeControl && !isQueueControl) {
+    if (!isVolumeControl && !isQueueControl && !directControl) {
       const activeTurn = this.roomActiveTurns.get(room);
       if (activeTurn && (now - activeTurn.timestamp < 4000)) {
         const elapsed = now - activeTurn.timestamp;
@@ -1316,7 +1324,7 @@ export class CommandDispatcher {
       }
     }
 
-    const duplicateMatch = this.findConcurrentDuplicate(resolved, nodeId, room, now);
+    const duplicateMatch = directControl ? null : this.findConcurrentDuplicate(resolved, nodeId, room, now);
 
     if (duplicateMatch) {
       const elapsed = now - duplicateMatch.timestamp;
@@ -1336,8 +1344,9 @@ export class CommandDispatcher {
       return;
     }
 
-    // Registrar el turno actual solo para peticiones musicales (nunca para volumen ni encolado)
-    if (!isVolumeControl && !isQueueControl) {
+    // Registrar el turno actual solo para peticiones musicales (nunca para volumen,
+    // encolado ni controles directos de la interfaz).
+    if (!isVolumeControl && !isQueueControl && !directControl) {
       this.roomActiveTurns.set(room, {
         timestamp: now,
         nodeId,
@@ -1347,18 +1356,21 @@ export class CommandDispatcher {
       });
     }
 
-    // Registrar la orden admitida para proteger contra peticiones concurrentes de otros nodos satélite
-    this.recentCommands.push({
-      intent: resolved.intent,
-      cleanQuery: resolved.cleanQuery,
-      query: resolved.query,
-      volumeValue: resolved.volumeValue,
-      originalAction: resolved.originalAction,
-      nodeId,
-      nodeName,
-      room,
-      timestamp: now
-    });
+    // Registrar la orden admitida para proteger contra peticiones concurrentes de
+    // otros nodos satélite. Los controles directos no entran al historial de voz.
+    if (!directControl) {
+      this.recentCommands.push({
+        intent: resolved.intent,
+        cleanQuery: resolved.cleanQuery,
+        query: resolved.query,
+        volumeValue: resolved.volumeValue,
+        originalAction: resolved.originalAction,
+        nodeId,
+        nodeName,
+        room,
+        timestamp: now
+      });
+    }
 
     console.log(`[CommandDispatcher] Intención resuelta: ${resolved.intent} | Query limpia: "${resolved.cleanQuery || ''}" | Node: ${nodeId}`);
 

@@ -282,7 +282,46 @@ async function main() {
     await waitUntil(async () => (await api('/api/mic-priority')).pcMicActive === false, 'liberar prioridad al cerrar PC E');
     console.log('OK E. Desconexión inesperada del teléfono: el micrófono virtual se libera.');
 
-    console.log('Armonía PC/satélites: 5 escenarios de integración superados.');
+    /* F. Controles táctiles: acciones directas no bloqueadas por turno/deduplicación. */
+    const roomF = 'armonia-f';
+    const pcF = await connect('master', 'pc-f', roomF);
+    const phoneF = await connect('satellite', 'phone-f', roomF);
+    const controles = [
+      { action: 'pause', query: '', event: 'PAUSE' },
+      { action: 'resume', query: '', event: 'RESUME' },
+      { action: 'skip', query: 'Siguiente', event: 'NEXT' },
+      { action: 'skip', query: 'Siguiente', event: 'NEXT' },
+      { action: 'previous', query: 'Anterior', event: 'PREV' },
+      { action: 'volume', query: '47', event: 'SET_VOLUME', extra: { value: 47, volume: 47, level: 47, percent: 47, vol100: 47, vol15: 7 } },
+      { action: 'mute', query: 'Silenciar', event: 'MUTE', extra: { isMuted: true } },
+      { action: 'play', query: 'Reanudar música', event: 'RESUME' }
+    ];
+    for (const control of controles) {
+      pcF.messages.length = 0;
+      phoneF.messages.length = 0;
+      phoneF.ws.send(JSON.stringify({
+        type: 'command',
+        directControl: true,
+        payload: {
+          action: control.action,
+          query: control.query,
+          directControl: true,
+          ...(control.extra || {})
+        },
+        nodeId: phoneF.nodeId,
+        senderName: phoneF.nodeId,
+        timestamp: Date.now()
+      }));
+      const event = await waitMessage(pcF, m => m.event === control.event, `evento ${control.event} del control táctil`, 2000);
+      assert.equal(event.event, control.event);
+      const ack = await waitMessage(phoneF, m => m.type === 'command_ack', `ACK de ${control.action}`);
+      assert.equal(ack.success, true);
+      assert.ok(!String(ack.message || '').includes('Turno en curso'), `El control ${control.action} no debe quedar bloqueado por turno`);
+    }
+    console.log('OK F. Controles táctiles: pausa, reanudar, siguiente x2, anterior, volumen, mute y play llegan al PC sin bloqueo de turno.');
+    [pcF, phoneF].forEach(c => c.ws.close());
+
+    console.log('Armonía PC/satélites: 6 escenarios de integración superados.');
   } catch (error) {
     console.error('FALLÓ la prueba de armonía:', error.message);
     if (logs.length) console.error(logs.join('').slice(-3000));

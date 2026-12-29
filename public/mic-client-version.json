@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.5.apk",
-  "sha256": "e984d41ba24debc865c687415e31631dfa174ee30ea45f89bb081eb40fdedc33",
-  "notes": "La palabra clave del telefono despierta la escucha de la PC con ACTIVATE_MIC ademas de enviar el microfono directo. Si otro satelite toma el relevo, el anterior deja de capturar. Mantiene actualizador integrado."
+  "versionCode": 7,
+  "versionName": "1.6",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.6.apk",
+  "sha256": "f09d7f6ac9d06b2ad7553ffcf37159646265be85b2d9b7f48cd74aef29292d1c",
+  "notes": "Controles tactiles corregidos: play/pausa, siguiente, anterior, volumen y cola se envian como acciones directas y ya no los bloquea el arbitraje de voz. La palabra clave y el microfono directo despiertan la escucha y la atenuacion de la PC aunque este reproduciendo musica."
 }

@@ -272,7 +272,8 @@ fun SearchMicClientApp(
                 songQuery = "$level",
                 rawSpokenText = "Ajustar volumen a nivel $level/15 ($pct%)",
                 hostIp = clientSettings.hostIp,
-                port = clientSettings.hostPort
+                port = clientSettings.hostPort,
+                directControl = true
             )
         }
     }
@@ -294,7 +295,8 @@ fun SearchMicClientApp(
                 songQuery = if (nextMute) "0" else "$restoreLvl",
                 rawSpokenText = if (nextMute) "Silenciar" else "Restaurar volumen a nivel $restoreLvl",
                 hostIp = clientSettings.hostIp,
-                port = clientSettings.hostPort
+                port = clientSettings.hostPort,
+                directControl = true
             )
         }
     }
@@ -309,7 +311,8 @@ fun SearchMicClientApp(
                 songQuery = "",
                 rawSpokenText = label,
                 hostIp = clientSettings.hostIp,
-                port = clientSettings.hostPort
+                port = clientSettings.hostPort,
+                directControl = true
             )
         }
     }
@@ -432,7 +435,8 @@ fun SearchMicClientApp(
                             songQuery = "",
                             rawSpokenText = label,
                             hostIp = clientSettings.hostIp,
-                            port = clientSettings.hostPort
+                            port = clientSettings.hostPort,
+                            directControl = true
                         )
                     }
                 },
@@ -470,7 +474,8 @@ fun SearchMicClientApp(
                         songQuery = "",
                         rawSpokenText = label,
                         hostIp = clientSettings.hostIp,
-                        port = clientSettings.hostPort
+                        port = clientSettings.hostPort,
+                        directControl = true
                     )
                 }
             },
@@ -518,7 +523,8 @@ fun SearchMicClientApp(
                         songQuery = "",
                         rawSpokenText = label,
                         hostIp = clientSettings.hostIp,
-                        port = clientSettings.hostPort
+                        port = clientSettings.hostPort,
+                        directControl = true
                     )
                 }
             },
@@ -655,7 +661,8 @@ fun SearchMicClientApp(
                                     songQuery = "",
                                     rawSpokenText = label,
                                     hostIp = clientSettings.hostIp,
-                                    port = clientSettings.hostPort
+                                    port = clientSettings.hostPort,
+                                    directControl = true
                                 )
                             }
                         },
@@ -683,7 +690,8 @@ fun SearchMicClientApp(
                                     songQuery = "",
                                     rawSpokenText = "Sincronización Mesh",
                                     hostIp = clientSettings.hostIp,
-                                    port = clientSettings.hostPort
+                                    port = clientSettings.hostPort,
+                                    directControl = true
                                 )
                             }
                         }
@@ -902,7 +910,8 @@ fun SearchMicClientApp(
                         songQuery = card.commandQuery.ifBlank { card.title },
                         rawSpokenText = "Reproducir ${card.title}",
                         hostIp = clientSettings.hostIp,
-                        port = clientSettings.hostPort
+                        port = clientSettings.hostPort,
+                        directControl = true
                     )
                 }
             }

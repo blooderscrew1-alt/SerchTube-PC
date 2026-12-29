@@ -464,7 +464,8 @@ class RemoteNodeClient(
         songQuery: String,
         rawSpokenText: String,
         hostIp: String,
-        port: Int
+        port: Int,
+        directControl: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val currentVol15 = ClientStateHolder.state.value.hostVolume.coerceIn(1, 15)
 
@@ -573,6 +574,7 @@ class RemoteNodeClient(
 
         val commandJson = JSONObject().apply {
             put("type", "command")
+            if (directControl) put("directControl", true)
             if (action == "activate_mic") {
                 put("commandType", "ACTIVATE_MIC")
                 put("action", "activate_mic")
@@ -582,6 +584,7 @@ class RemoteNodeClient(
             put("payload", JSONObject().apply {
                 put("action", action)
                 put("query", query)
+                if (directControl) put("directControl", true)
                 if (action == "activate_mic") {
                     put("command", "activa_tu_microfono")
                     put("commandType", "ACTIVATE_MIC")
