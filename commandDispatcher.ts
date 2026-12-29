@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import { distance } from 'fastest-levenshtein';
-import { searchYouTubeMusic, cleanSearchQuery as cleanQueryEngine, isValidSongTitle, type CatalogTrack } from './youtubeEngine.ts';
+import { searchYouTubeMusic, searchYouTubeMusicSmart, cleanSearchQuery as cleanQueryEngine, isValidSongTitle, type CatalogTrack } from './youtubeEngine.ts';
 import { searchGoogleForVideo, correctQueryWithGoogle } from './googleSearchCorrector.ts';
 
 // ============================================================================
@@ -871,21 +871,64 @@ export async function searchYouTubeVideo(
   duration: string;
   items?: CatalogTrack[];
 } | null> {
-  const query = searchQuery.trim();
-  if (!query) return null;
+  const originalQuery = searchQuery.trim();
+  if (!originalQuery) return null;
+  let query = originalQuery;
 
-  // Búsqueda y resolución exacta mediante el buscador de Google y su corrector de palabras
+  // La transcripción puede traer errores ("bad boni neverita"). El corrector de
+  // Google propone una variante cercana; si existe, se usa para la búsqueda y la
+  // frase original queda como respaldo.
   try {
-    const video = await searchGoogleForVideo(query, isArtistOnly);
-    if (video) {
-      console.log(`[CommandDispatcher] 🎬 Video resuelto con Google para "${query}": "${video.title}" (${video.videoId}) - Artista: "${video.artist}"`);
-      return video;
+    const correction = await correctQueryWithGoogle(originalQuery);
+    if (correction.changed && correction.correctedQuery && correction.correctedQuery.trim()) {
+      query = correction.correctedQuery.trim();
+      console.log(`[CommandDispatcher] Corrección de Google aplicada: "${originalQuery}" -> "${query}" (${correction.source})`);
     }
   } catch (err) {
-    console.error("[CommandDispatcher] Error en searchGoogleForVideo:", err);
+    console.warn("[CommandDispatcher] Corrector de Google no disponible; se usa la transcripción original:", err);
   }
 
-  // Fallback con searchYouTubeMusic directo si el corrector de Google tuvo alguna incidencia
+  const resolverConGoogleVideos = async (consulta: string) => {
+    try {
+      const video = await searchGoogleForVideo(consulta, isArtistOnly);
+      if (video) {
+        console.log(`[CommandDispatcher] 🎬 Video resuelto con Google para "${consulta}": "${video.title}" (${video.videoId}) - Artista: "${video.artist}"`);
+        return video;
+      }
+    } catch (err) {
+      console.error("[CommandDispatcher] Error en searchGoogleForVideo:", err);
+    }
+    return null;
+  };
+
+  const porGoogle = await resolverConGoogleVideos(query);
+  if (porGoogle) return porGoogle;
+
+  if (query !== originalQuery) {
+    const porGoogleOriginal = await resolverConGoogleVideos(originalQuery);
+    if (porGoogleOriginal) return porGoogleOriginal;
+  }
+
+  // Fallback inteligente con búsqueda en YouTube + variantes (incluida la de Google).
+  try {
+    const result = await searchYouTubeMusicSmart(originalQuery, isArtistOnly, {
+      corregirConGoogle: correctQueryWithGoogle
+    });
+    if (result && result.firstTrack) {
+      return {
+        videoId: result.firstTrack.id,
+        title: result.firstTrack.title,
+        artist: result.firstTrack.artist,
+        thumbnail: result.firstTrack.thumbnail,
+        duration: result.firstTrack.duration,
+        items: result.items
+      };
+    }
+  } catch (err) {
+    console.error("[CommandDispatcher] Error en searchYouTubeMusicSmart:", err);
+  }
+
+  // Último respaldo directo si el buscador inteligente falló por red.
   try {
     const result = await searchYouTubeMusic(query, isArtistOnly);
     if (result && result.firstTrack) {

@@ -188,6 +188,13 @@ build de release firma con `debug.keystore` local (ignorado por Git).
 
 ## Búsqueda musical por voz (recuperación escalonada)
 
+Antes de resolver el vídeo, la búsqueda de voz consulta el **corrector de Google**
+(sugerencias Web y YouTube). Si Google propone una corrección cercana y segura
+(por ejemplo `neberita → neverita` o `bad boni neverita → bad bunny neverita`),
+se busca primero esa frase en **Google.com → Videos**; la transcripción original
+queda como respaldo y como variante en el motor inteligente de YouTube. El mismo
+camino se usa en las órdenes de voz enviadas por mandos satélite.
+
 El motor `voiceQueryEngine.ts` interpreta lo que se dice por voz antes de buscar:
 
 1. **Analiza la intención**: canción concreta (*«pon X de Y»*), música de un artista,

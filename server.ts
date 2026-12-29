@@ -2495,17 +2495,40 @@ app.get("/api/youtube/search", async (req, res) => {
     query = albumRequest.query || query;
   }
 
-  // ── 1) BÚSQUEDA DIRECTA EN GOOGLE.COM SECCIÓN VIDEOS ──────────────────────────
-  // Se busca la frase completa SIN correcciones en google.com sección videos y se abre
-  // el video musical que Google proporciona en YouTube.
+  // ── 1) CORRECCIÓN CON GOOGLE + BÚSQUEDA EN GOOGLE.COM SECCIÓN VIDEOS ──────────
+  // Primero se consulta el corrector de Google (sugerencias Web + YouTube) para
+  // corregir errores de la transcripción. Solo se usa la variante corregida si
+  // Google propone un cambio cercano y seguro; la frase original queda como respaldo.
+  let googleQuery = query;
+  let googleCorrection: { original: string; corrected: string; changed: boolean; source: string } | null = null;
   try {
-    const porGoogle = await searchGoogleForVideo(query, isArtistOnly);
+    const correction = await correctQueryWithGoogle(query);
+    googleCorrection = {
+      original: query,
+      corrected: correction.correctedQuery,
+      changed: correction.changed,
+      source: correction.source
+    };
+    if (correction.changed && correction.correctedQuery && correction.correctedQuery.trim() !== query) {
+      googleQuery = correction.correctedQuery.trim();
+      console.log(`[BúsquedaVoz] Corrección de Google aplicada: "${query}" -> "${googleQuery}" (${correction.source})`);
+    }
+  } catch (err) {
+    console.warn("[BúsquedaVoz] No se pudo consultar el corrector de Google; se conserva la frase original:", err);
+  }
+
+  // Se busca en google.com sección videos (con la frase corregida si la hubo) y se
+  // abre el video musical que Google proporciona en YouTube.
+  try {
+    const porGoogle = await searchGoogleForVideo(googleQuery, isArtistOnly);
     if (porGoogle && porGoogle.items && porGoogle.items.length > 0) {
-      const cleanItems = sanitizeTrackList(porGoogle.items, porGoogle.artist || query);
+      const cleanItems = sanitizeTrackList(porGoogle.items, porGoogle.artist || googleQuery);
       if (cleanItems.length > 0) {
-        console.log(`[Búsqueda] 🎯 Google.com Videos proporcionó: "${cleanItems[0].title}" (${cleanItems[0].id}) para la frase "${query}"`);
+        console.log(`[Búsqueda] 🎯 Google.com Videos proporcionó: "${cleanItems[0].title}" (${cleanItems[0].id}) para la frase "${googleQuery}"`);
         return responder({
           source: 'google_youtube',
+          queryGoogle: googleQuery,
+          googleCorrection,
           firstTrack: cleanItems[0],
           items: cleanItems
         });
@@ -2515,14 +2538,41 @@ app.get("/api/youtube/search", async (req, res) => {
     console.warn("[Búsqueda] Error al consultar Google Videos:", err);
   }
 
+  // Si la variante corregida no devolvió resultados, se intenta la frase original
+  // antes de pasar al plan B de YouTube.
+  if (googleQuery !== query) {
+    try {
+      const porGoogleOriginal = await searchGoogleForVideo(query, isArtistOnly);
+      if (porGoogleOriginal && porGoogleOriginal.items && porGoogleOriginal.items.length > 0) {
+        const cleanItems = sanitizeTrackList(porGoogleOriginal.items, porGoogleOriginal.artist || query);
+        if (cleanItems.length > 0) {
+          console.log(`[Búsqueda] 🎯 Google.com Videos proporcionó: "${cleanItems[0].title}" (${cleanItems[0].id}) para la frase original "${query}"`);
+          return responder({
+            source: 'google_youtube',
+            queryGoogle: query,
+            googleCorrection,
+            firstTrack: cleanItems[0],
+            items: cleanItems
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("[Búsqueda] Error al consultar Google Videos con la frase original:", err);
+    }
+  }
+
   // ── 2) PLAN B: Búsqueda directa en YouTube con la frase exacta sin alteraciones ─
   try {
-    const inteligente = await searchYouTubeMusicSmart(query, isArtistOnly);
+    const inteligente = await searchYouTubeMusicSmart(query, isArtistOnly, {
+      corregirConGoogle: correctQueryWithGoogle
+    });
     if (inteligente && inteligente.items && inteligente.items.length > 0) {
       const cleanItems = sanitizeTrackList(inteligente.items, query);
       if (cleanItems.length > 0) {
         return responder({
           source: inteligente.source || 'youtube_direct',
+          queryGoogle: googleQuery,
+          googleCorrection,
           firstTrack: cleanItems[0],
           items: cleanItems
         });
