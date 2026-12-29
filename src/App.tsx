@@ -823,7 +823,18 @@ export default function App() {
   // abriendo su micrófono de verdad. El reconocedor que solo espera la palabra
   // clave no debe bloquear a los satélites: si la PC no la oyó y un teléfono sí,
   // el teléfono debe poder activar su micrófono aunque la prioridad sea PC.
-  const isLocalMicActive = isPcMicInUseForPriority({
+  // 🤖 Despertador por satélite: si la ventana de escucha la abrió un nodo con
+  // ACTIVATE_MIC (micActivationSource === 'node'), la PC está escuchando la entrada
+  // virtual (CABLE Output) para transcribir el audio que ese mismo nodo envía por
+  // "micrófono directo". Esa espera NO debe contar como micrófono local en uso: si
+  // contara, con la jerarquía "PC primero" el servidor rechazaría al satélite con
+  // PC_MIC_PRIORITY justo después de despertar a la PC. Las activaciones locales
+  // (palabra clave de la PC, botón, cuenta regresiva) siguen contando igual.
+  const isNodeAwaitingSatellite =
+    micActivationSource === 'node' &&
+    isAwaitingCommandAfterWakeWord &&
+    !isDirectMicActive;
+  const isLocalMicActive = !isNodeAwaitingSatellite && isPcMicInUseForPriority({
     isListening,
     isAwaitingCommandAfterWakeWord,
     delayedMicCountdownActive: delayedMicCountdown.active,
@@ -1938,9 +1949,11 @@ export default function App() {
           setSystemStatus('satellite_active');
           if (!wasActive) {
             // Jerarquía "Satélites primero": la PC cede su micrófono local mientras
-            // el satélite transmite audio directo.
+            // el satélite transmite audio directo. Excepción: si la PC está esperando
+            // la orden de un satélite que la despertó (ACTIVATE_MIC), debe seguir
+            // escuchando CABLE Output para transcribir el audio de ese satélite.
             const cfg = speechConfigRef.current;
-            if (cfg.micPriority === 'satellite_first' && !cfg.satelliteMicOnly) {
+            if (cfg.micPriority === 'satellite_first' && !cfg.satelliteMicOnly && !isAwaitingCommandRef.current) {
               try {
                 const speech = SpeechService.getInstance();
                 if (speech.getIsListening()) {

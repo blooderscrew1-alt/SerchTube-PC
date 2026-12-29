@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.3.apk",
-  "sha256": "508f7a7a8f523c0434bf4db968c8a052059976e238f48db267ca9d4644a443dc",
-  "notes": "Actualizador integrado: descarga el APK desde GitHub, verifica su integridad y abre el instalador. Comprueba una sola vez al iniciar; la opcion manual esta en Ajustes > Actualizaciones."
+  "versionCode": 5,
+  "versionName": "1.4",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.4.apk",
+  "sha256": "ffab4f695fff22182f5b4c813f7efd1b09ff9d2b2e4d756ef820eff4d005144a",
+  "notes": "La palabra clave detectada por el telefono tambien despierta la escucha de la PC mediante ACTIVATE_MIC, ademas de enviar el microfono directo. Mantiene actualizador integrado y comprobacion una vez al iniciar."
 }

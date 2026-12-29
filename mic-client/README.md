@@ -30,7 +30,11 @@ gradle :app:assembleRelease
 - APK resultante: `app/build/outputs/apk/release/app-release.apk`.
 - Firma: si existen `KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` / `KEY_ALIAS` se usa
   ese keystore; si no, se firma con `debug.keystore` local (no se sube a Git).
-- El APK publicado está en `../public/SerchMicClient.apk`.
+- El APK publicado está en `../public/SerchMicClient-1.4.apk`.
+- **Despertador remoto del PC**: al detectar la palabra clave, además de iniciar el
+  micrófono directo, el teléfono envía `ACTIVATE_MIC` al PC para que abra su escucha de
+  comandos. Funciona aunque el PC no haya oído la palabra clave y aunque la prioridad sea
+  «PC primero»; en ese caso el stream directo puede esperar, pero la PC empieza a escuchar.
 - **Actualizaciones**: la app consulta `public/mic-client-version.json` en GitHub una sola
   vez al iniciar (no en `onResume` ni con temporizadores). En **Ajustes → Actualizaciones**
   hay un botón manual **Buscar actualización**. Al aceptar, descarga el APK dentro de la

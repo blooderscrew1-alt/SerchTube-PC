@@ -384,7 +384,8 @@ class RemoteNodeClient(
     fun sendInstantHostMicActivation(
         hostIp: String,
         port: Int,
-        wakeWord: String = "Música"
+        wakeWord: String = "Música",
+        releaseMeshClaim: Boolean = true
     ) {
         val now = System.currentTimeMillis()
         val commandJson = JSONObject().apply {
@@ -419,7 +420,9 @@ class RemoteNodeClient(
                 if (enqueued) {
                     _statusMessage.value = "⚡ Enviado al instante: Activa tu micrófono"
                     ClientStateHolder.addLog("⚡ [Instantáneo] Comando 'activa tu micrófono' enviado al Host por WebSocket")
-                    MeshNodeCoordinator.onCommandDispatched("activate_mic", "activa tu micrófono")
+                    if (releaseMeshClaim) {
+                        MeshNodeCoordinator.onCommandDispatched("activate_mic", "activa tu micrófono")
+                    }
                     return
                 }
             } catch (e: Exception) {

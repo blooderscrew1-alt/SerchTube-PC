@@ -1420,12 +1420,26 @@ class RemoteMicForegroundService : Service() {
 
         // Micrófono directo: el teléfono captura PCM 16 kHz y lo envía al PC,
         // que lo publica como un micrófono más (VB-Cable). Sin transcribir ni interpretar.
-        if (!startDirectMicTransmission("wake_word")) {
+        val directStarted = startDirectMicTransmission("wake_word")
+        if (!directStarted) {
             ClientStateHolder.addLog(
                 "Micrófono directo no disponible (sin conexión con el PC o prioridad del micrófono del PC)",
                 isError = true
             )
         }
+
+        // Despertador remoto: además del audio directo, avisar al Host de que
+        // abra su escucha de comandos. Así la palabra clave detectada por el
+        // teléfono sigue activando a la PC aunque la prioridad sea "PC primero"
+        // y el stream directo sea rechazado por esa prioridad.
+        // Si el stream directo quedó activo, la malla se libera al terminar ese
+        // stream (no aquí), para no permitir que otro satélite lo reemplace.
+        RemoteClientHolder.getClient(this).sendInstantHostMicActivation(
+            hostIp = settings.hostIp,
+            port = settings.hostPort,
+            wakeWord = spokenWakeWord,
+            releaseMeshClaim = !directStarted
+        )
 
         // 2. Pitido corto de confirmación en hilo secundario sin bloquear
         serviceScope.launch(Dispatchers.Default) {
