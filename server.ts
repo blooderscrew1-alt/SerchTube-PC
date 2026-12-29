@@ -2888,6 +2888,9 @@ async function startServer() {
   // Se configura desde Ajustes del PC y se persiste en .serchtube-runtime.
   const micPolicyFile = path.join(process.cwd(), ".serchtube-runtime", "mic-priority.json");
   const micPolicy = { priority: "pc_first" as "pc_first" | "satellite_first", pcMicActive: false };
+  // Conexión que informó por última vez el estado del micrófono de la PC.
+  // Si se cierra a mitad de una orden, su "activo" no debe quedar pegado.
+  let micPolicyOwnerWs: WebSocket | null = null;
   try {
     const savedPolicy = JSON.parse(fs.readFileSync(micPolicyFile, "utf-8"));
     if (savedPolicy?.priority === "satellite_first" || savedPolicy?.priority === "pc_first") {
@@ -2997,6 +3000,9 @@ async function startServer() {
             if (typeof policy?.pcMicActive === 'boolean') {
               micPolicy.pcMicActive = policy.pcMicActive;
             }
+            if (policy && (policy.micPriority || typeof policy.pcMicActive === 'boolean')) {
+              micPolicyOwnerWs = ws;
+            }
             try {
               ws.send(JSON.stringify({
                 type: 'mic_policy_ack',
@@ -3015,6 +3021,10 @@ async function startServer() {
 
     ws.on("close", () => {
       virtualMic.removeSender(ws);
+      if (micPolicyOwnerWs === ws) {
+        micPolicyOwnerWs = null;
+        micPolicy.pcMicActive = false;
+      }
       const client = clients.get(ws);
       if (client) {
         clients.delete(ws);

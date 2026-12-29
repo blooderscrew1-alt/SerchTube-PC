@@ -31,6 +31,7 @@ import { googleHomeService } from './services/googleHomeService';
 import { isPureResumePhrase, extractYouTubeId, isValidYouTubeId, isValidTrackTitleClient, sanitizeTrackClient } from './utils/youtube';
 import { applyTrackMetadata, cleanQueueTrack, needsTitleRepair, getTrackDisplayTitle, getTrackDisplayArtist } from './utils/queueTracks';
 import { getEnthusiasticFeedback } from './utils/speechPhrases';
+import { isPcMicInUseForPriority } from './utils/micPriority';
 
 // Los paneles pesados se cargan la primera vez que se abren. Tras esa primera
 // apertura permanecen montados, igual que antes, para conservar su estado.
@@ -818,11 +819,16 @@ export default function App() {
   // Se informa al servidor de la prioridad elegida y de si el micrófono local de
   // la PC está en uso. Con "PC primero", el servidor rechaza el micrófono directo
   // de los satélites mientras la PC esté atendiendo al usuario.
-  const isLocalMicActive =
-    isListening ||
-    isAwaitingCommandAfterWakeWord ||
-    delayedMicCountdown.active ||
-    SpeechService.getInstance().getIsListening();
+  // "Micrófono de la PC en uso" significa que está atendiendo una orden o
+  // abriendo su micrófono de verdad. El reconocedor que solo espera la palabra
+  // clave no debe bloquear a los satélites: si la PC no la oyó y un teléfono sí,
+  // el teléfono debe poder activar su micrófono aunque la prioridad sea PC.
+  const isLocalMicActive = isPcMicInUseForPriority({
+    isListening,
+    isAwaitingCommandAfterWakeWord,
+    delayedMicCountdownActive: delayedMicCountdown.active,
+    recognizerWaitingWakeWord: SpeechService.getInstance().getIsListening()
+  });
   useEffect(() => {
     NodeSyncService.getInstance().sendMicPolicy({
       micPriority: speechConfig.micPriority === 'satellite_first' ? 'satellite_first' : 'pc_first',
