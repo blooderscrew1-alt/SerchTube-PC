@@ -234,3 +234,32 @@ export function heartPath(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.bezierCurveTo(x + s * 0.45, y - s * 0.85, x + s * 0.9, y - s * 0.25, x, y + s * 0.3);
   ctx.closePath();
 }
+
+/** Hexágono regular (flat-top) centrado en (x, y). */
+export function hexPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  rotation = 0
+) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = rotation + (i * TAU) / 6;
+    const px = x + Math.cos(a) * radius;
+    const py = y + Math.sin(a) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/** Traza un polígono a partir de una lista de puntos [x, y]. */
+export function polygonPath(ctx: CanvasRenderingContext2D, points: Array<[number, number]>) {
+  ctx.beginPath();
+  points.forEach(([px, py], i) => {
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+}

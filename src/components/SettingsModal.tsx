@@ -4510,7 +4510,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                         Estilos de Orbes Reactivos ({ORB_STYLES_INFO.length} Modelos - Carátula & Artista)
                       </span>
                       <p className="text-[11px] text-gray-400">
-                        Selecciona entre {ORB_STYLES_INFO.length} arquetipos dinámicos: 44 integran la carátula de la canción en vinilos, polaroids, globos de nieve, cartas holográficas, vitrales, cámaras, cubes isométricos y más de 30 animaciones creativas nuevas.
+                        Selecciona entre {ORB_STYLES_INFO.length} arquetipos dinámicos: 44 integran la carátula de la canción en reactores arc, ojos cyber, púlsares, singularidades, hologramas, campos de fuerza, átomos, cristales, medusas, aceleradores, HUD tácticos, eclipses, hexágonos stealth, flor de la vida, teseractos, espirales y más de 15 conceptos sci-fi y de energía.
                       </p>
                     </div>
                   </div>
