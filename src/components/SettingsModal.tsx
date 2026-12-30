@@ -159,6 +159,31 @@ const DEFAULT_DISPLAY_VISUAL_CONFIG: DisplayVisualConfig = {
   preferredQuality: 'auto'
 };
 
+const MENSAJE_SERVIDOR_ANTIGUO =
+  'El servidor de SerchTube sigue ejecutando una versión anterior y no reconoce los respaldos. ' +
+  'Reinícialo: cierra la ventana de SerchTube, vuelve a abrirlo con el acceso directo (o ejecuta ' +
+  '"Iniciar SerchTube") y prueba de nuevo. Si el problema continúa, ejecuta "actualizar.bat".';
+
+/**
+ * Lee la respuesta de las rutas /api/settings/*. Si el servidor en ejecución es
+ * anterior a la función de respaldos, Express devuelve una página HTML 404 en
+ * vez de JSON; sin esta comprobación el usuario solo veía un error genérico.
+ */
+async function leerRespuestaRespaldo(res: Response, mensajeError: string, permitirCancelado = false): Promise<any> {
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await res.json().catch(() => ({}));
+    const cancelado = permitirCancelado && data && data.cancelled === true;
+    if (!res.ok || (!data.ok && !cancelado)) throw new Error(data.error || mensajeError);
+    return data;
+  }
+  const texto = await res.text().catch(() => '');
+  if (res.status === 404 || /<!doctype html|<html/i.test(texto)) {
+    throw new Error(MENSAJE_SERVIDOR_ANTIGUO);
+  }
+  throw new Error(`${mensajeError} (el servidor respondió con error ${res.status}).`);
+}
+
 interface CollapsibleSectionProps {
   id: string;
   title: string;
@@ -400,6 +425,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   const [backupFolder, setBackupFolder] = useState('');
   const [backupDefaultDir, setBackupDefaultDir] = useState('');
   const [backupServerInfo, setBackupServerInfo] = useState<{ envKeys: string[]; geminiKeys: number; elevenKeys: number } | null>(null);
+  const [backupServerOutdated, setBackupServerOutdated] = useState(false);
   const [backupBusy, setBackupBusy] = useState<'export' | 'pick' | 'import' | null>(null);
   const [backupMessage, setBackupMessage] = useState<{ type: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [lastBackup, setLastBackup] = useState<{
@@ -1037,10 +1063,18 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!backupSectionOpen) return;
     let cancelled = false;
+    setBackupServerOutdated(false);
     fetch('/api/settings/export-info')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        const contentType = r.headers.get('content-type') || '';
+        if (!r.ok || !contentType.includes('application/json')) {
+          throw new Error('servidor-antiguo');
+        }
+        return r.json();
+      })
       .then((data) => {
         if (cancelled || !data) return;
+        setBackupServerOutdated(false);
         setBackupDefaultDir(data.defaultDirectory || '');
         setBackupServerInfo({
           envKeys: Array.isArray(data.envKeys) ? data.envKeys : [],
@@ -1048,7 +1082,11 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
           elevenKeys: Number(data.elevenKeys) || 0
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (cancelled) return;
+        setBackupServerInfo(null);
+        setBackupServerOutdated(true);
+      });
     return () => { cancelled = true; };
   }, [backupSectionOpen]);
 
@@ -1075,8 +1113,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ initial: backupFolder.trim() || undefined })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'No se pudo abrir el selector de carpetas');
+      const data = await leerRespuestaRespaldo(res, 'No se pudo abrir el selector de carpetas', true);
       if (data.cancelled) return;
       if (data.directory) {
         setBackupFolder(data.directory);
@@ -1103,8 +1140,8 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
           directory: backupFolder.trim() || undefined
         })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo guardar el respaldo');
+      const data = await leerRespuestaRespaldo(res, 'No se pudo guardar el respaldo');
+      setBackupServerOutdated(false);
       setLastBackup({
         path: data.path,
         fileName: data.fileName,
@@ -1183,8 +1220,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ backup: pendingBackup.backup })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo aplicar el respaldo en el servidor');
+      await leerRespuestaRespaldo(res, 'No se pudo aplicar el respaldo en el servidor');
 
       // 2) Navegador: reemplazar los ajustes serchtube_* por los del respaldo
       const imported = pendingBackup.backup.localStorage && typeof pendingBackup.backup.localStorage === 'object' && !Array.isArray(pendingBackup.backup.localStorage)
@@ -4977,6 +5013,19 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                 y tus ajustes personales. Guárdalo en un lugar seguro y no lo compartas. Al importarlo en otra PC, esa PC quedará configurada igual que esta.
               </div>
             </div>
+
+            {backupServerOutdated && (
+              <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[11px] text-red-100 leading-relaxed flex gap-2.5">
+                <AlertTriangle size={16} className="text-red-300 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-red-200">El servidor en ejecución es de una versión anterior.</strong>{' '}
+                  No reconoce las funciones de respaldo, así que restaurar un archivo fallará.
+                  Cierra la ventana de SerchTube, vuelve a abrirlo con el acceso directo (o ejecuta{' '}
+                  <code className="text-red-100">Iniciar SerchTube</code>) y prueba de nuevo. Si sigue igual, ejecuta{' '}
+                  <code className="text-red-100">actualizar.bat</code>.
+                </div>
+              </div>
+            )}
 
             {/* Qué incluye */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-300">

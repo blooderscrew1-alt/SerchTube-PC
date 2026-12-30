@@ -143,11 +143,67 @@ function Write-Registro([string]$Mensaje) {
 }
 
 function Test-Servidor {
+  # Se consulta /api/health por TCP directo a 127.0.0.1 en vez de
+  # Invoke-WebRequest: en algunas PCs Invoke-WebRequest a localhost se queda
+  # esperando (resolucion IPv6 o proxy) si el puerto aun no estaba escuchando,
+  # aunque el servidor ya haya arrancado. El servidor escucha en 0.0.0.0.
+  $cliente = $null
   try {
-    $r = Invoke-WebRequest -Uri "$Url/api/health" -UseBasicParsing -TimeoutSec 3
-    return [int]$r.StatusCode -eq 200
+    $cliente = New-Object System.Net.Sockets.TcpClient
+    $ar = $cliente.BeginConnect('127.0.0.1', $Puerto, $null, $null)
+    if (-not $ar.AsyncWaitHandle.WaitOne(1500, $false)) { return $false }
+    $cliente.EndConnect($ar)
+    $stream = $cliente.GetStream()
+    $stream.ReadTimeout = 2500
+    $stream.WriteTimeout = 2500
+    $req = [Text.Encoding]::ASCII.GetBytes("GET /api/health HTTP/1.0`r`nHost: localhost`r`nConnection: close`r`n`r`n")
+    $stream.Write($req, 0, $req.Length)
+    $lector = New-Object System.IO.StreamReader($stream, [Text.Encoding]::ASCII)
+    $linea = $lector.ReadLine()
+    return ($linea -match '^HTTP/1\.[01] 200')
   } catch {
     return $false
+  } finally {
+    if ($cliente) { try { $cliente.Close() } catch { } }
+  }
+}
+
+function Get-PidsServidor {
+  try {
+    return @(Get-NetTCPConnection -LocalPort $Puerto -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique)
+  } catch {
+    return @()
+  }
+}
+
+function Test-ServidorDesactualizado {
+  # Si el proceso del servidor se inicio ANTES de que se compilara
+  # dist\server.cjs, sigue ejecutando el backend anterior aunque el frontend
+  # servido desde disco ya sea el nuevo (p. ej. faltan rutas /api recien
+  # anadidas). En ese caso hay que reiniciarlo para que cargue el build actual.
+  $build = Join-Path $Raiz 'dist\server.cjs'
+  if (-not (Test-Path -LiteralPath $build)) { return $false }
+  try { $fechaBuild = (Get-Item -LiteralPath $build).LastWriteTime } catch { return $false }
+  foreach ($procId in @(Get-PidsServidor)) {
+    try {
+      $p = Get-Process -Id $procId -ErrorAction Stop
+      if ($p.StartTime -lt $fechaBuild) { return $true }
+    } catch { }
+  }
+  return $false
+}
+
+function Stop-ServidorAnterior {
+  foreach ($procId in @(Get-PidsServidor)) {
+    try {
+      Write-Paso "Deteniendo servidor anterior (PID $procId) para cargar el build actual..."
+      Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+    } catch { }
+  }
+  for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 400
+    if (-not (Test-Servidor)) { return }
   }
 }
 
@@ -655,6 +711,11 @@ try {
 
   # ---------------------------------------------------------------- 4) Servidor
   Write-Paso "Proyecto: $Raiz"
+
+  if ((Test-Servidor) -and (Test-ServidorDesactualizado)) {
+    Write-Paso "El servidor en ejecución es anterior al build actual; se reiniciará para cargar los cambios."
+    Stop-ServidorAnterior
+  }
 
   if (Test-Servidor) {
     Write-Paso "El servidor ya responde en $Url (no se inicia otro)."
