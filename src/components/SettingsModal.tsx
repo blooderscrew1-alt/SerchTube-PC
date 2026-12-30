@@ -901,8 +901,6 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
     }
   }, [screensaverConfig.timeOfDayVideos, screensaverConfig.customVideoUrl]);
 
-  if (!isOpen) return null;
-
   const currentVideoOpacity = visualConfig?.videoOpacity ?? videoOpacity ?? 0.45;
   const currentWavesOpacity = visualConfig?.wavesOpacity ?? 0.85;
   const currentOrbOpacity = visualConfig?.orbOpacity ?? 1.0;
@@ -1226,6 +1224,11 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
   };
 
   const showClock = screensaverConfig.showClock !== false;
+
+  // Importante: este return debe ir DESPUÉS de todos los hooks del componente.
+  // Si se coloca antes del useEffect de respaldo (línea ~1039), al cerrar el modal
+  // React detecta "Rendered fewer hooks than expected" y desmonta toda la app (pantalla negra).
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
