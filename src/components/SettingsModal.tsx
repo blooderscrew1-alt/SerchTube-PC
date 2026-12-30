@@ -4500,17 +4500,17 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* 32 Animated Orb Styles Gallery (Including Album Cover & Artist Photo Orbs) */}
+              {/* 64 Animated Orb Styles Gallery (Including Album Cover & Artist Photo Orbs) */}
               <div className="p-4 rounded-xl bg-black/70 border border-amber-500/30 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles size={16} className="text-amber-400" />
                     <div>
                       <span className="text-xs font-bold text-white uppercase tracking-wider">
-                        Estilos de Orbes Reactivos (32 Modelos - Carátula & Artista)
+                        Estilos de Orbes Reactivos ({ORB_STYLES_INFO.length} Modelos - Carátula & Artista)
                       </span>
                       <p className="text-[11px] text-gray-400">
-                        Selecciona entre 32 arqueotipos dinámicos, incluyendo orbes con disco de vinilo giratorio, proyector holográfico, diafragma cibernético, ecualizador radial y la foto o carátula del artista.
+                        Selecciona entre {ORB_STYLES_INFO.length} arquetipos dinámicos: 44 integran la carátula de la canción en vinilos, polaroids, globos de nieve, cartas holográficas, vitrales, cámaras, cubes isométricos y más de 30 animaciones creativas nuevas.
                       </p>
                     </div>
                   </div>
@@ -4519,8 +4519,8 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   </span>
                 </div>
 
-                {/* Grid of 32 Orb Styles */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 max-h-72 overflow-y-auto pr-1">
+                {/* Grid of 64 Orb Styles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 max-h-[30rem] overflow-y-auto pr-1">
                   {ORB_STYLES_INFO.map((orb) => {
                     const isSelected = (visualConfig?.orbStyle || 'classic_core') === orb.id;
                     return (

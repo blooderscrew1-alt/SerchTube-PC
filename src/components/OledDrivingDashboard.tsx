@@ -2323,12 +2323,12 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
               </div>
             </div>
 
-            {/* Orb Style Selector (32 Archetypes with Covers & Artists) */}
+            {/* Orb Style Selector (64 Archetypes with Covers & Artists) */}
             <div className="flex flex-col gap-1.5 p-2 rounded-xl bg-white/[0.03] border border-white/10">
               <div className="flex items-center justify-between">
                 <span className="text-gray-300 flex items-center gap-1.5 font-bold text-[11px]">
                   <Sparkles size={12} className="text-amber-400" />
-                  <span>Estilo de Orbe (32 Modelos - Carátula & Artista):</span>
+                  <span>Estilo de Orbe ({ORB_STYLES_INFO.length} Modelos - Carátula & Artista):</span>
                 </span>
                 <span className="text-amber-300 font-bold text-[10px]">
                   {ORB_STYLES_INFO.find(o => o.id === (visualConfig?.orbStyle || 'classic_core'))?.name || 'Clásico'}

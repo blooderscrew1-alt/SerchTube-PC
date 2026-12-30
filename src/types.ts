@@ -462,7 +462,40 @@ export type OrbStyle =
   | 'cover_crystal_prism'   // 29. Prisma de Cristal Facetado con Carátula
   | 'cover_matrix_cyber'    // 30. Cápsula Matrix Cyber con Foto
   | 'cover_blackout_oled'   // 31. Blackout OLED Puro con Carátula HD
-  | 'cover_swiss_gold_watch'; // 32. Cronómetro Suizo de Oro con Foto
+  | 'cover_swiss_gold_watch' // 32. Cronómetro Suizo de Oro con Foto
+  // --- 32 NUEVOS ORBES CREATIVOS CON CARÁTULA (33-64) ---
+  | 'cover_polaroid_stack'    // 33. Pila de Polaroids
+  | 'cover_editorial_collage' // 34. Collage Editorial
+  | 'cover_arcana_card'       // 35. Carta Arcana
+  | 'cover_snow_globe'        // 36. Bola de Nieve
+  | 'cover_bubble_aquarium'   // 37. Pecera de Burbujas
+  | 'cover_vinyl_sleeve'      // 38. Funda de Vinilo
+  | 'cover_dj_dual_deck'      // 39. Doble Platina DJ
+  | 'cover_cassette_mixtape'  // 40. Casete Mixtape
+  | 'cover_saturn_rings'      // 41. Saturno con Anillos
+  | 'cover_moon_phases'       // 42. Fases Lunares
+  | 'cover_aurora_veil'       // 43. Velo de Aurora
+  | 'cover_galaxy_spiral'     // 44. Galaxia Espiral
+  | 'cover_flower_bloom'      // 45. Flor Geométrica
+  | 'cover_butterfly_wings'   // 46. Mariposa de Cristal
+  | 'cover_kaleidoscope'      // 47. Caleidoscopio
+  | 'cover_lotus_mandala'     // 48. Loto Mandala
+  | 'cover_arcade_crt'        // 49. Gabinete Arcade CRT
+  | 'cover_vhs_tracking'      // 50. Cinta VHS con Tracking
+  | 'cover_glitch_signal'     // 51. Señal Glitch
+  | 'cover_pixel_mosaic'      // 52. Mosaico de Píxeles
+  | 'cover_holo_card'         // 53. Carta Holográfica
+  | 'cover_radial_equalizer'  // 54. Ecualizador Radial Cinético
+  | 'cover_led_matrix'        // 55. Matriz LED
+  | 'cover_wireframe_globe'   // 56. Globo Wireframe con Escaneo
+  | 'cover_stained_glass'     // 57. Vitral Gótico
+  | 'cover_origami_crane'     // 58. Grulla de Origami
+  | 'cover_paper_lantern'     // 59. Farol de Papel
+  | 'cover_hourglass'         // 60. Reloj de Arena
+  | 'cover_vintage_camera'    // 61. Cámara Antigua
+  | 'cover_film_projector'    // 62. Tira de Película 35 mm
+  | 'cover_porcelain_plate'   // 63. Plato de Porcelana
+  | 'cover_isometric_cube';   // 64. Cubo Isométrico
 
 export interface DisplayVisualConfig {
   videoOpacity: number;        // 0.0 to 1.0 (e.g. 0.45)
@@ -472,7 +505,7 @@ export interface DisplayVisualConfig {
   showWavesAndMic?: boolean;   // Activador de animaciones de ondas y micrófono
   showOrbOnlyOnWakeWord?: boolean; // ⭐ Mostrar el orbe y animación de micrófono únicamente al detectar la palabra clave del micrófono local
   waveStyle?: WaveStyle;       // Estilo de ondas animadas (24 estilos seleccionables)
-  orbStyle?: OrbStyle;         // Estilo de orbe animado (20 estilos seleccionables)
+  orbStyle?: OrbStyle;         // Estilo de orbe animado (64 estilos seleccionables, 44 con carátula)
   waveScale?: number;          // Escala y tamaño de las ondas (0.2 a 3.0, default 1.0)
   waveHeight?: number;         // Altura de renderizado en px (120 a 800)
   waveFullscreen?: boolean;    // Expandir ondas por toda la pantalla completa
@@ -668,7 +701,7 @@ export const WAVE_STYLES_INFO: WaveStyleInfo[] = [
 export interface OrbStyleInfo {
   id: OrbStyle;
   name: string;
-  category: 'Reactor' | 'Cyberpunk' | 'Cósmico' | 'Holograma' | 'Energía' | 'Orgánico' | 'Carátula & Artista';
+  category: 'Reactor' | 'Cyberpunk' | 'Cósmico' | 'Holograma' | 'Energía' | 'Orgánico' | 'Carátula & Artista' | 'Música' | 'Editorial' | 'Escénico' | 'Naturaleza' | 'Retro Digital' | 'Arte & Diseño';
   description: string;
   badge: string;
 }
@@ -898,7 +931,40 @@ export const ORB_STYLES_INFO: OrbStyleInfo[] = [
     category: 'Carátula & Artista',
     description: 'Bisel de alta relojería suiza en oro con manecillas de precisión y la foto del artista como esfera.',
     badge: '⏱️ Cronómetro Oro'
-  }
+  },
+  // --- 32 NUEVOS ORBES CREATIVOS CON CARÁTULA (33-64) ---
+  { id: 'cover_polaroid_stack', name: 'Pila de Polaroids', category: 'Editorial', description: 'Tres fotos instantáneas apiladas y balanceándose; la del frente enmarca la carátula con cinta washi y brillo cálido.', badge: '📸 Polaroid' },
+  { id: 'cover_editorial_collage', name: 'Collage Editorial', category: 'Editorial', description: 'Recortes de revista, papel rasgado, sello PLAY giratorio y código de barras rodean la carátula como portada editorial.', badge: '📰 Collage' },
+  { id: 'cover_arcana_card', name: 'Carta Arcana', category: 'Arte & Diseño', description: 'Carta de tarot con arco dorado, luna, estrellas y filigranas; la carátula brilla como arcano central entre rayos solares.', badge: '🔮 Arcana' },
+  { id: 'cover_snow_globe', name: 'Bola de Nieve', category: 'Escénico', description: 'Globo de cristal con base de madera y nevada animada que cae alrededor de la carátula, meciéndose suavemente.', badge: '❄️ Bola Nieve' },
+  { id: 'cover_bubble_aquarium', name: 'Pecera de Burbujas', category: 'Naturaleza', description: 'Ojo de buey marino con algas, cáusticas y burbujas ascendentes; la carátula es una escotilla central enmarcada en metal.', badge: '🐠 Pecera' },
+  { id: 'cover_vinyl_sleeve', name: 'Funda de Vinilo', category: 'Música', description: 'Funda cuadrada de cartón con la portada y un disco negro que se desliza hacia afuera girando con la carátula en su etiqueta.', badge: '💿 Funda Vinilo' },
+  { id: 'cover_dj_dual_deck', name: 'Doble Platina DJ', category: 'Música', description: 'Dos platos girando en sentidos opuestos con la carátula en sus etiquetas, brazos móviles, crossfader y vúmetros LED.', badge: '🎛️ Doble Deck' },
+  { id: 'cover_cassette_mixtape', name: 'Casete Mixtape', category: 'Música', description: 'Casete vintage con etiqueta escrita a mano, miniatura de la carátula, carretes girando y cinta magnética visible.', badge: '📼 Mixtape' },
+  { id: 'cover_saturn_rings', name: 'Saturno con Anillos', category: 'Cósmico', description: 'La carátula es un planeta con sombra esférica y anillos dorados que pasan por delante y por detrás, escoltada por lunas.', badge: '🪐 Saturno' },
+  { id: 'cover_moon_phases', name: 'Fases Lunares', category: 'Cósmico', description: 'La carátula atraviesa su ciclo lunar con sombra viajera, rodeada por ocho mini lunas en órbita y un cielo estrellado.', badge: '🌙 Fases Lunares' },
+  { id: 'cover_aurora_veil', name: 'Velo de Aurora', category: 'Cósmico', description: 'Cortinas de aurora boreal verde, cian y violeta ondulan tras la carátula sobre un cielo polar con montañas.', badge: '🌌 Aurora' },
+  { id: 'cover_galaxy_spiral', name: 'Galaxia Espiral', category: 'Cósmico', description: 'Tres brazos de estrellas y nebulosas giran alrededor de la carátula, convertida en el núcleo luminoso de la galaxia.', badge: '🌠 Galaxia' },
+  { id: 'cover_flower_bloom', name: 'Flor Geométrica', category: 'Naturaleza', description: 'Doce pétalos de cristal se abren y cierran al ritmo del volumen, con polen dorado orbitando la carátula central.', badge: '🌸 Flor' },
+  { id: 'cover_butterfly_wings', name: 'Mariposa de Cristal', category: 'Naturaleza', description: 'Cuatro alas translúcidas aletean con la carátula proyectada en su interior y un medallón circular en el torso.', badge: '🦋 Mariposa' },
+  { id: 'cover_kaleidoscope', name: 'Caleidoscopio', category: 'Arte & Diseño', description: 'Doce cuñas simétricas reflejan y giran fragmentos de la carátula como un caleidoscopio, con aro de cuentas doradas.', badge: '🔷 Caleidoscopio' },
+  { id: 'cover_lotus_mandala', name: 'Loto Mandala', category: 'Arte & Diseño', description: 'Anillos concéntricos de pétalos de loto respiran y contrarrotan en tonos sagrados alrededor de la carátula.', badge: '🪷 Loto Mandala' },
+  { id: 'cover_arcade_crt', name: 'Gabinete Arcade CRT', category: 'Retro Digital', description: 'Recreativa con marquesina luminosa, joystick, botones y pantalla CRT curvada donde se juega la carátula con scanlines.', badge: '🕹️ Arcade CRT' },
+  { id: 'cover_vhs_tracking', name: 'Cinta VHS con Tracking', category: 'Retro Digital', description: 'Televisor retro con la carátula en pantalla, banda de tracking desplazada, ruido estático, timecode y antena.', badge: '📺 VHS Tracking' },
+  { id: 'cover_glitch_signal', name: 'Señal Glitch', category: 'Cyberpunk', description: 'La carátula se rompe en franjas desplazadas con aberración cromática, macrobloques y avisos intermitentes de señal perdida.', badge: '📡 Glitch' },
+  { id: 'cover_pixel_mosaic', name: 'Mosaico de Píxeles', category: 'Retro Digital', description: 'La portada se divide en 196 azulejos que ondulan y se separan al ritmo, con marco de píxeles persiguiendo colores.', badge: '🧩 Mosaico Pixel' },
+  { id: 'cover_holo_card', name: 'Carta Holográfica', category: 'Holograma', description: 'Carta coleccionable con marco metálico, estadísticas, rareza y un barrido de foil arcoíris que cruza la carátula.', badge: '🃏 Carta Holo' },
+  { id: 'cover_radial_equalizer', name: 'Ecualizador Radial Cinético', category: 'Música', description: '48 barras de espectro con picos flotantes y simetría especular laten alrededor de la carátula, con escalas de frecuencia.', badge: '🎚️ Ecualizador Radial' },
+  { id: 'cover_led_matrix', name: 'Matriz LED', category: 'Retro Digital', description: 'Panel de 289 LEDs reconstruye la carátula punto por punto con olas de brillo y un anillo de luces persiguiendo el perímetro.', badge: '🔴 Matriz LED' },
+  { id: 'cover_wireframe_globe', name: 'Globo Wireframe con Escaneo', category: 'Holograma', description: 'Meridianos y paralelos giran en 3D alrededor de la carátula mientras un anillo de escaneo láser recorre la esfera.', badge: '🌐 Globo Wireframe' },
+  { id: 'cover_stained_glass', name: 'Vitral Gótico', category: 'Arte & Diseño', description: 'Rosetón de doce vidrieras de colores con emplomado oscuro, piedra tallada y haces de luz enmarcando la carátula.', badge: '🪟 Vitral Gótico' },
+  { id: 'cover_origami_crane', name: 'Grulla de Origami', category: 'Arte & Diseño', description: 'Grulla de papel plegado que aletea bajo la luna; su cuerpo es un rombo de papel con la carátula y pliegues marcados.', badge: '🕊️ Grulla Origami' },
+  { id: 'cover_paper_lantern', name: 'Farol de Papel', category: 'Arte & Diseño', description: 'Linterna colgante que se balancea con costillas curvas, luz cálida interior, borla oscilante y la carátula en su panel.', badge: '🏮 Farol Papel' },
+  { id: 'cover_hourglass', name: 'Reloj de Arena', category: 'Escénico', description: 'Reloj de arena con columnas de latón donde la carátula es el núcleo y la arena dorada fluye alrededor en remolino.', badge: '⏳ Reloj Arena' },
+  { id: 'cover_vintage_camera', name: 'Cámara Antigua', category: 'Arte & Diseño', description: 'Cámara réflex de cuero con diales giratorios, visor, flash intermitente y la carátula dentro de su objetivo con anillo de enfoque.', badge: '📷 Cámara Antigua' },
+  { id: 'cover_film_projector', name: 'Tira de Película 35 mm', category: 'Música', description: 'Aro de película con perforaciones de arrastre y ocho fotogramas de la carátula gira alrededor del fotograma principal y su haz de luz.', badge: '🎞️ Tira 35 mm' },
+  { id: 'cover_porcelain_plate', name: 'Plato de Porcelana', category: 'Arte & Diseño', description: 'Vajilla fina con borde festoneado, guardas de cobalto y oro que giran lentamente, y la carátula esmaltada en la parte honda.', badge: '🍽️ Porcelana' },
+  { id: 'cover_isometric_cube', name: 'Cubo Isométrico', category: 'Arte & Diseño', description: 'Cubo flotante con la carátula proyectada en sus tres caras visibles, aristas luminosas, nodos pulsantes y mosaicos en órbita.', badge: '🧊 Cubo Isométrico' }
 ];
 
 export interface PlayerState {
