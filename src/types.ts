@@ -431,71 +431,54 @@ export type WaveStyle =
 
 export type OrbStyle =
   | 'classic_core'          // 1. Núcleo Reactor Clásico
-  | 'iron_arc_reactor'      // 2. Reactor Arc de Fusión Mark VII
-  | 'cyber_hud_eye'         // 3. Ojo Cibernético HAL / HUD Scanner
-  | 'plasma_pulsar'         // 4. Esfera Pulsar de Plasma Radiante
-  | 'quantum_singularity'   // 5. Singularidad Agujero Negro
-  | 'hologram_wireframe'    // 6. Globo Holográfico 3D Wireframe
-  | 'energy_forcefield'     // 7. Escudo Deflector de Energía Hexagonal
-  | 'atomic_orbital'        // 8. Átomo Cuántico Orbital Tridimensional
-  | 'neon_gyroscope'        // 9. Giroscopio Neón 3D Gimbal
-  | 'crystal_quartz'        // 10. Prisma de Cristal Cuarzo Iridiscente
-  | 'bioluminescent_jelly'  // 11. Medusa Abisal Bioluminiscente
-  | 'tachyon_accelerator'   // 12. Acelerador de Taquiones de Alta Frecuencia
-  | 'radar_tactical_cross'  // 13. Radar de Aviación Táctico con Retícula
-  | 'solar_eclipse'         // 14. Corona de Eclipse Solar & Fulguración
-  | 'digital_matrix_nexus'  // 15. Nexus Digital Matrix con Glifos
-  | 'sound_ripple_3d'       // 16. Esfera de Resonancia Acústica 3D
-  | 'stealth_hex_orb'       // 17. Orbe Hexagonal Stealth Blindado
-  | 'sacred_flower_life'    // 18. Flor de la Vida / Geometría Sagrada
-  | 'hypercube_tesseract'   // 19. Teseracto / Hipercubo 4D
-  | 'vortex_black_hole'     // 20. Vórtice Espiral Gravitatorio
-  // --- NUEVOS ORBES CON CARÁTULA Y FOTO DE ARTISTA ---
-  | 'cover_vinyl_turntable' // 21. Disco Vinilo 33 RPM con Carátula Giratoria
-  | 'cover_holo_projector'  // 22. Proyector Holográfico 3D con Foto de Artista
-  | 'cover_cyber_aperture'  // 23. Diafragma Cibernético HUD con Carátula
-  | 'cover_spectrum_ring'   // 24. Anillo Espectral Ecualizador con Foto
-  | 'cover_stargate_portal' // 25. Portal Cósmico Stargate con Carátula
-  | 'cover_neon_radiance'   // 26. Aura Neón RGB con Carátula Flotante
-  | 'cover_radar_sonar'     // 27. Sonar Táctico Verde Fósforo con Foto
-  | 'cover_compact_disc'    // 28. CD Plateado Iridiscente con Miniatura
-  | 'cover_crystal_prism'   // 29. Prisma de Cristal Facetado con Carátula
-  | 'cover_matrix_cyber'    // 30. Cápsula Matrix Cyber con Foto
-  | 'cover_blackout_oled'   // 31. Blackout OLED Puro con Carátula HD
-  | 'cover_swiss_gold_watch' // 32. Cronómetro Suizo de Oro con Foto
-  // --- 32 NUEVOS ORBES CREATIVOS CON CARÁTULA (33-64) ---
-  | 'cover_arc_reactor'      // 33. Reactor Arc con Carátula
-  | 'cover_cyber_eye'       // 34. Ojo Cyber con Carátula
-  | 'cover_pulsar'          // 35. Púlsar de Neutrones
-  | 'cover_singularity'     // 36. Singularidad / Agujero Negro
-  | 'cover_hologram'        // 37. Holograma Proyectado
-  | 'cover_forcefield'      // 38. Campo de Fuerza Hexagonal
-  | 'cover_atom'            // 39. Átomo Cuántico
-  | 'cover_crystal'         // 40. Cristal Prismático
-  | 'cover_medusa'          // 41. Medusa Bioluminiscente
-  | 'cover_accelerator'     // 42. Acelerador de Partículas
-  | 'cover_tactical_hud'    // 43. HUD Táctico
-  | 'cover_eclipse'         // 44. Eclipse Solar
-  | 'cover_stealth_hex'     // 45. Stealth Hex Blindado
-  | 'cover_flower_of_life'  // 46. Flor de la Vida
-  | 'cover_tesseract'       // 47. Teseracto 4D
-  | 'cover_spiral'          // 48. Espiral de Vórtice
-  | 'cover_crystal_cover'   // 49. Gema de Cristal Cover
-  | 'cover_neural_core'     // 50. Núcleo Neural
-  | 'cover_supernova'       // 51. Supernova
-  | 'cover_wormhole'        // 52. Agujero de Gusano
-  | 'cover_magnetar'        // 53. Magnetar
-  | 'cover_dna_helix'       // 54. Hélice Cuántica
-  | 'cover_cryo_core'       // 55. Núcleo Criogénico
-  | 'cover_plasma_storm'    // 56. Tormenta de Plasma
-  | 'cover_photon_rings'    // 57. Anillos Fotónicos
-  | 'cover_graviton'        // 58. Ondas Gravitacionales
-  | 'cover_quantum_cloud'   // 59. Nube Cuántica
-  | 'cover_solar_flare'     // 60. Llamarada Solar
-  | 'cover_laser_grid'      // 61. Rejilla Láser
-  | 'cover_ion_engine'      // 62. Motor de Iones
-  | 'cover_fusion_tokamak'  // 63. Tokamak de Fusión
-  | 'cover_cyber_mandala';  // 64. Mandala Cyber
+  | 'neon_gyroscope'        // 2. Giroscopio Neón 3D Gimbal
+  | 'digital_matrix_nexus'  // 3. Nexus Digital Matrix con Glifos
+  | 'sound_ripple_3d'       // 4. Esfera de Resonancia Acústica 3D
+  // --- ORBES CON CARÁTULA Y FOTO DE ARTISTA ---
+  | 'cover_vinyl_turntable' // 5. Disco Vinilo 33 RPM con Carátula Giratoria
+  | 'cover_holo_projector'  // 6. Proyector Holográfico 3D con Foto de Artista
+  | 'cover_cyber_aperture'  // 7. Diafragma Cibernético HUD con Carátula
+  | 'cover_spectrum_ring'   // 8. Anillo Espectral Ecualizador con Foto
+  | 'cover_stargate_portal' // 9. Portal Cósmico Stargate con Carátula
+  | 'cover_neon_radiance'   // 10. Aura Neón RGB con Carátula Flotante
+  | 'cover_radar_sonar'     // 11. Sonar Táctico Verde Fósforo con Foto
+  | 'cover_compact_disc'    // 12. CD Plateado Iridiscente con Miniatura
+  | 'cover_matrix_cyber'    // 13. Cápsula Matrix Cyber con Foto
+  | 'cover_blackout_oled'   // 14. Blackout OLED Puro con Carátula HD
+  | 'cover_swiss_gold_watch' // 15. Cronómetro Suizo de Oro con Foto
+  // --- 32 ORBES CREATIVOS CON CARÁTULA (16-47) ---
+  | 'cover_polaroid_stack'    // 16. Pila de Polaroids
+  | 'cover_editorial_collage' // 17. Collage Editorial
+  | 'cover_arcana_card'       // 18. Carta Arcana
+  | 'cover_snow_globe'        // 19. Bola de Nieve
+  | 'cover_bubble_aquarium'   // 20. Pecera de Burbujas
+  | 'cover_vinyl_sleeve'      // 21. Funda de Vinilo
+  | 'cover_dj_dual_deck'      // 22. Doble Platina DJ
+  | 'cover_cassette_mixtape'  // 23. Casete Mixtape
+  | 'cover_saturn_rings'      // 24. Saturno con Anillos
+  | 'cover_moon_phases'       // 25. Fases Lunares
+  | 'cover_aurora_veil'       // 26. Velo de Aurora
+  | 'cover_galaxy_spiral'     // 27. Galaxia Espiral
+  | 'cover_flower_bloom'      // 28. Flor Geométrica
+  | 'cover_butterfly_wings'   // 29. Mariposa de Cristal
+  | 'cover_kaleidoscope'      // 30. Caleidoscopio
+  | 'cover_lotus_mandala'     // 31. Loto Mandala
+  | 'cover_arcade_crt'        // 32. Gabinete Arcade CRT
+  | 'cover_vhs_tracking'      // 33. Cinta VHS con Tracking
+  | 'cover_glitch_signal'     // 34. Señal Glitch
+  | 'cover_pixel_mosaic'      // 35. Mosaico de Píxeles
+  | 'cover_holo_card'         // 36. Carta Holográfica
+  | 'cover_radial_equalizer'  // 37. Ecualizador Radial Cinético
+  | 'cover_led_matrix'        // 38. Matriz LED
+  | 'cover_wireframe_globe'   // 39. Globo Wireframe con Escaneo
+  | 'cover_stained_glass'     // 40. Vitral Gótico
+  | 'cover_origami_crane'     // 41. Grulla de Origami
+  | 'cover_paper_lantern'     // 42. Farol de Papel
+  | 'cover_hourglass'         // 43. Reloj de Arena
+  | 'cover_vintage_camera'    // 44. Cámara Antigua
+  | 'cover_film_projector'    // 45. Tira de Película 35 mm
+  | 'cover_porcelain_plate'   // 46. Plato de Porcelana
+  | 'cover_isometric_cube';   // 47. Cubo Isométrico
 
 export interface DisplayVisualConfig {
   videoOpacity: number;        // 0.0 to 1.0 (e.g. 0.45)
@@ -505,7 +488,7 @@ export interface DisplayVisualConfig {
   showWavesAndMic?: boolean;   // Activador de animaciones de ondas y micrófono
   showOrbOnlyOnWakeWord?: boolean; // ⭐ Mostrar el orbe y animación de micrófono únicamente al detectar la palabra clave del micrófono local
   waveStyle?: WaveStyle;       // Estilo de ondas animadas (24 estilos seleccionables)
-  orbStyle?: OrbStyle;         // Estilo de orbe animado (64 estilos seleccionables, 44 con carátula)
+  orbStyle?: OrbStyle;         // Estilo de orbe animado (47 estilos seleccionables, 43 con carátula)
   waveScale?: number;          // Escala y tamaño de las ondas (0.2 a 3.0, default 1.0)
   waveHeight?: number;         // Altura de renderizado en px (120 a 800)
   waveFullscreen?: boolean;    // Expandir ondas por toda la pantalla completa
@@ -715,95 +698,11 @@ export const ORB_STYLES_INFO: OrbStyleInfo[] = [
     badge: '🔘 Clásico'
   },
   {
-    id: 'iron_arc_reactor',
-    name: 'Reactor Arc Mark VII',
-    category: 'Reactor',
-    description: 'Bobinas electromagnéticas segmentadas con bobinado de cobre y núcleo de paladio.',
-    badge: '⚙️ Arc Reactor'
-  },
-  {
-    id: 'cyber_hud_eye',
-    name: 'Ojo Cibernético HAL HUD',
-    category: 'Cyberpunk',
-    description: 'Lente óptica cibernética con retícula de escaneo angular y lectura de telemetría.',
-    badge: '👁️ Cyber Eye'
-  },
-  {
-    id: 'plasma_pulsar',
-    name: 'Esfera Pulsar de Plasma',
-    category: 'Cósmico',
-    description: 'Núcleo denso hiperbrillante con filamentos coronales y emisión de ondas solares.',
-    badge: '🌟 Pulsar'
-  },
-  {
-    id: 'quantum_singularity',
-    name: 'Singularidad Agujero Negro',
-    category: 'Cósmico',
-    description: 'Horizonte de sucesos oscuro rodeado por un disco de acreción rotatorio ardiente.',
-    badge: '🕳️ Singularidad'
-  },
-  {
-    id: 'hologram_wireframe',
-    name: 'Globo Holográfico 3D',
-    category: 'Holograma',
-    description: 'Esfera geodésica transparente de alambre vectorial en rotación 3D continua.',
-    badge: '🌐 Holograma'
-  },
-  {
-    id: 'energy_forcefield',
-    name: 'Escudo Deflector Hex',
-    category: 'Energía',
-    description: 'Malla defensiva hexagonal con ondas de choque luminosas y amortiguación cuántica.',
-    badge: '🛡️ Forcefield'
-  },
-  {
-    id: 'atomic_orbital',
-    name: 'Átomo Cuántico Orbital',
-    category: 'Energía',
-    description: 'Núcleo atómico con 3 órbitas elípticas de electrones girando a alta velocidad.',
-    badge: '⚛️ Átomo'
-  },
-  {
     id: 'neon_gyroscope',
     name: 'Giroscopio Neón 3D',
     category: 'Cyberpunk',
     description: 'Tres anillos gimbals concéntricos independientes en rotación giroscópica 3D.',
     badge: '🔄 Giroscopio'
-  },
-  {
-    id: 'crystal_quartz',
-    name: 'Prisma Cristal de Cuarzo',
-    category: 'Energía',
-    description: 'Estructura facetada de cuarzo iridiscente con refracción y destellos prismáticos.',
-    badge: '💎 Cristal'
-  },
-  {
-    id: 'bioluminescent_jelly',
-    name: 'Medusa Abisal Bioluminiscente',
-    category: 'Orgánico',
-    description: 'Cúpula viva con tentáculos flotantes y pulsos bioluminiscentes orgánicos suaves.',
-    badge: '🪼 Medusa'
-  },
-  {
-    id: 'tachyon_accelerator',
-    name: 'Acelerador de Taquiones',
-    category: 'Reactor',
-    description: 'Anillo de confinamiento magnético con pulsos lumínicos a hipervelocidad.',
-    badge: '🚀 Acelerador'
-  },
-  {
-    id: 'radar_tactical_cross',
-    name: 'Mira Táctica HUD Vectorial',
-    category: 'Cyberpunk',
-    description: 'Retícula de precisión balística de avión de caza con anillo de marcación 360°.',
-    badge: '🎯 Tactical HUD'
-  },
-  {
-    id: 'solar_eclipse',
-    name: 'Corona Solar de Eclipse',
-    category: 'Cósmico',
-    description: 'Disco negro total rodeado por la corona ardiente dorada y fulguraciones solares.',
-    badge: '🌑 Eclipse'
   },
   {
     id: 'digital_matrix_nexus',
@@ -818,34 +717,6 @@ export const ORB_STYLES_INFO: OrbStyleInfo[] = [
     category: 'Orgánico',
     description: 'Esfera de resonancia sónica que emite ondas esféricas concéntricas continuas.',
     badge: '🔊 Esfera Sónica'
-  },
-  {
-    id: 'stealth_hex_orb',
-    name: 'Orbe Hexagonal Stealth',
-    category: 'Cyberpunk',
-    description: 'Blindaje facetado angular de aleación oscura con ranuras de ventilación de neón.',
-    badge: '⬢ Stealth Hex'
-  },
-  {
-    id: 'sacred_flower_life',
-    name: 'Flor de la Vida Sagrada',
-    category: 'Holograma',
-    description: 'Patrón geométrico sagrado universal con círculos entrelazados en rotación áurea.',
-    badge: '🌸 Flor de Vida'
-  },
-  {
-    id: 'hypercube_tesseract',
-    name: 'Teseracto Hipercubo 4D',
-    category: 'Holograma',
-    description: 'Proyección isométrica de un cubo de cuatro dimensiones en rotación continua.',
-    badge: '🧊 Teseracto'
-  },
-  {
-    id: 'vortex_black_hole',
-    name: 'Vórtice Espiral Gravitacional',
-    category: 'Cósmico',
-    description: 'Espiral de gas cósmico acelerado succionado hacia el centro de masa estelar.',
-    badge: '🌀 Espiral'
   },
   // --- 12 NUEVOS ORBES CON CARÁTULA Y FOTO DE ARTISTA ---
   {
@@ -905,13 +776,6 @@ export const ORB_STYLES_INFO: OrbStyleInfo[] = [
     badge: '📀 Disco CD'
   },
   {
-    id: 'cover_crystal_prism',
-    name: 'Prisma de Diamante con Foto',
-    category: 'Carátula & Artista',
-    description: 'Cristal facetado geométrico con destellos prismáticos y la carátula refractada en su interior.',
-    badge: '💎 Cristal Cover'
-  },
-  {
     id: 'cover_matrix_cyber',
     name: 'Cápsula Digital Matrix con Carátula',
     category: 'Carátula & Artista',
@@ -933,38 +797,38 @@ export const ORB_STYLES_INFO: OrbStyleInfo[] = [
     badge: '⏱️ Cronómetro Oro'
   },
   // --- 32 NUEVOS ORBES CREATIVOS CON CARÁTULA (33-64) ---
-  { id: 'cover_arc_reactor', name: 'Reactor Arc con Carátula', category: 'Reactor', description: 'Reactor arc de bobinas de cobre giratorias con la carátula como núcleo incandescente, segmentos triangulares y ondas de energía.', badge: '🔵 Reactor Arc' },
-  { id: 'cover_cyber_eye', name: 'Ojo Cyber con Carátula', category: 'Cyberpunk', description: 'Iris mecánico de doce hojas que respira y una pupila con la carátula, retícula de objetivo y haz de escaneo giratorio.', badge: '👁️ Ojo Cyber' },
-  { id: 'cover_pulsar', name: 'Púlsar de Neutrones', category: 'Cósmico', description: 'Estrella de neutrones con haces de faro opuestos que barren el espacio, campo magnético y electrones en órbita.', badge: '📡 Púlsar' },
-  { id: 'cover_singularity', name: 'Singularidad y Disco de Acreción', category: 'Cósmico', description: 'Agujero negro con disco de acreción incandescente, materia espiralando hacia el horizonte y la carátula como núcleo.', badge: '🕳️ Singularidad' },
-  { id: 'cover_hologram', name: 'Holograma Proyectado', category: 'Holograma', description: 'Proyector de mesa que lanza un cono de luz hasta la carátula flotante, con anillos orbitales, scanlines y glitches.', badge: '💠 Holograma' },
-  { id: 'cover_forcefield', name: 'Campo de Fuerza Hexagonal', category: 'Energía', description: 'Escudo esférico de hexágonos luminosos que ondulan, absorben impactos con ondas expansivas y protegen la carátula.', badge: '🛡️ Forcefield' },
-  { id: 'cover_atom', name: 'Átomo Cuántico con Carátula', category: 'Energía', description: 'Núcleo de carátula rodeado de protones y neutrones, con órbitas elípticas giratorias y electrones con estela.', badge: '⚛️ Átomo' },
-  { id: 'cover_crystal', name: 'Cristal Prismático', category: 'Energía', description: 'Doce prismas de cristal giran y respiran alrededor de la carátula proyectando haces de luz iridiscente.', badge: '💎 Cristal' },
-  { id: 'cover_medusa', name: 'Medusa Bioluminiscente', category: 'Orgánico', description: 'Campana translúcida con la carátula en su interior, tentáculos ondulantes, brillo bioluminiscente y burbujas ascendentes.', badge: '🪼 Medusa' },
-  { id: 'cover_accelerator', name: 'Acelerador de Partículas', category: 'Reactor', description: 'Tres anillos de aceleración con paquetes de energía veloz, estelas luminosas, imanes pulsantes y la carátula en la cámara de colisión.', badge: '⚡ Acelerador' },
-  { id: 'cover_tactical_hud', name: 'HUD Táctico de Radar', category: 'Cyberpunk', description: 'Radar militar con barrido giratorio, blips fijados, retícula de objetivo, lecturas de escaneo y la carátula como blanco central.', badge: '🎯 Tactical HUD' },
-  { id: 'cover_eclipse', name: 'Eclipse Solar con Corona', category: 'Cósmico', description: 'Disco lunar con la carátula, corona de fuego, prominencias solares y un anillo de diamante orbitando.', badge: '🌘 Eclipse' },
-  { id: 'cover_stealth_hex', name: 'Stealth Hex Blindado', category: 'Reactor', description: 'Coraza hexagonal de seis placas de titanio que se entreabren y giran dejando ver la carátula en el núcleo y juntas de neón.', badge: '⬡ Stealth Hex' },
-  { id: 'cover_flower_of_life', name: 'Flor de la Vida Sagrada', category: 'Arte & Diseño', description: 'Geometría sagrada de círculos entrelazados que gira tras la carátula, con puntos dorados y aro de luz.', badge: '🌸 Flor de Vida' },
-  { id: 'cover_tesseract', name: 'Teseracto Hipercubo 4D', category: 'Holograma', description: 'Hipercubo de 16 vértices y 32 aristas girando en cuatro dimensiones alrededor de la carátula.', badge: '🧊 Teseracto' },
-  { id: 'cover_spiral', name: 'Espiral de Vórtice', category: 'Cósmico', description: 'Brazos espirales de partículas y estrellas fugaces cayendo hacia la carátula en el ojo del vórtice.', badge: '🌀 Espiral' },
-  { id: 'cover_crystal_cover', name: 'Gema de Cristal Cover', category: 'Arte & Diseño', description: 'Diamante de talla brillante que encierra la carátula entre facetas refractadas, destellos y gemas en órbita.', badge: '💠 Cristal Cover' },
-  { id: 'cover_neural_core', name: 'Núcleo Neural', category: 'Cyberpunk', description: 'Red de 32 neuronas con sinapsis y pulsos viajando en todas direcciones alrededor de la carátula.', badge: '🧠 Núcleo Neural' },
-  { id: 'cover_supernova', name: 'Supernova', category: 'Cósmico', description: 'Estallido estelar con ondas de choque expansivas, escombros luminosos y la carátula como estrella central.', badge: '💥 Supernova' },
-  { id: 'cover_wormhole', name: 'Agujero de Gusano', category: 'Cósmico', description: 'Túnel de anillos deformados y estrellas comprimidas que viajan hacia la carátula en el fondo.', badge: '🌌 Wormhole' },
-  { id: 'cover_magnetar', name: 'Magnetar', category: 'Cósmico', description: 'Estrella de neutrones con campo magnético dipolar, chorros polares, grietas luminosas y partículas cargadas.', badge: '🧲 Magnetar' },
-  { id: 'cover_dna_helix', name: 'Hélice Cuántica', category: 'Orgánico', description: 'Doble hélice de partículas que gira en 3D alrededor de un medallón con la carátula, con pares de bases brillantes.', badge: '🧬 Hélice' },
-  { id: 'cover_cryo_core', name: 'Núcleo Criogénico', category: 'Energía', description: 'Hexágono de hielo con esquirlas y copos de nieve girando alrededor de la carátula congelada y su escarcha.', badge: '❄️ Cryo Core' },
-  { id: 'cover_plasma_storm', name: 'Tormenta de Plasma', category: 'Energía', description: 'Rayos ramificados, remolinos de plasma y anillos de tormenta rodean la carátula en el ojo del ciclón.', badge: '🌩️ Plasma' },
-  { id: 'cover_photon_rings', name: 'Anillos Fotónicos', category: 'Holograma', description: 'Cinco anillos elípticos precesando con fotones y estelas luminosas orbitan la carátula con destellos de lente.', badge: '💫 Anillos Fotónicos' },
-  { id: 'cover_graviton', name: 'Ondas Gravitacionales', category: 'Cósmico', description: 'Malla del espacio-tiempo deformada por ondas que emanan de la carátula, con lente gravitacional y anillos expansivos.', badge: '🌐 Gravitón' },
-  { id: 'cover_quantum_cloud', name: 'Nube Cuántica', category: 'Energía', description: 'Nube probabilística de electrones, ondas de densidad y orbitales giratorios rodean la carátula.', badge: '☁️ Nube Cuántica' },
-  { id: 'cover_solar_flare', name: 'Llamarada Solar', category: 'Cósmico', description: 'Sol con la carátula de núcleo, rayos giratorios, prominencias arqueadas y remolinos de plasma.', badge: '☀️ Llamarada' },
-  { id: 'cover_laser_grid', name: 'Rejilla Láser de Seguridad', category: 'Cyberpunk', description: 'Haces láser rojos y cian entrecruzados girando en dos ejes, nodos brillantes y la carátula como tesoro central.', badge: '🔴 Rejilla Láser' },
-  { id: 'cover_ion_engine', name: 'Motor de Iones', category: 'Reactor', description: 'Propulsor azul con álabes giratorios, anillos iónicos pulsantes, tobera metálica y estela de plasma.', badge: '🚀 Motor Iones' },
-  { id: 'cover_fusion_tokamak', name: 'Tokamak de Fusión', category: 'Reactor', description: 'Toroide de plasma incandescente con bobinas magnéticas, partículas confinadas y fogonazos de fusión en torno a la carátula.', badge: '🔥 Tokamak' },
-  { id: 'cover_cyber_mandala', name: 'Mandala Cyber', category: 'Arte & Diseño', description: 'Mandala octogonal de circuitos neón con pétalos, nodos, triángulos y anillos contrarrotantes alrededor de la carátula.', badge: '🔷 Mandala Cyber' }
+  { id: 'cover_polaroid_stack', name: 'Pila de Polaroids', category: 'Editorial', description: 'Tres fotos instantáneas apiladas y balanceándose; la del frente enmarca la carátula con cinta washi y brillo cálido.', badge: '📸 Polaroid' },
+  { id: 'cover_editorial_collage', name: 'Collage Editorial', category: 'Editorial', description: 'Recortes de revista, papel rasgado, sello PLAY giratorio y código de barras rodean la carátula como portada editorial.', badge: '📰 Collage' },
+  { id: 'cover_arcana_card', name: 'Carta Arcana', category: 'Arte & Diseño', description: 'Carta de tarot con arco dorado, luna, estrellas y filigranas; la carátula brilla como arcano central entre rayos solares.', badge: '🔮 Arcana' },
+  { id: 'cover_snow_globe', name: 'Bola de Nieve', category: 'Escénico', description: 'Globo de cristal con base de madera y nevada animada que cae alrededor de la carátula, meciéndose suavemente.', badge: '❄️ Bola Nieve' },
+  { id: 'cover_bubble_aquarium', name: 'Pecera de Burbujas', category: 'Naturaleza', description: 'Ojo de buey marino con algas, cáusticas y burbujas ascendentes; la carátula es una escotilla central enmarcada en metal.', badge: '🐠 Pecera' },
+  { id: 'cover_vinyl_sleeve', name: 'Funda de Vinilo', category: 'Música', description: 'Funda cuadrada de cartón con la portada y un disco negro que se desliza hacia afuera girando con la carátula en su etiqueta.', badge: '💿 Funda Vinilo' },
+  { id: 'cover_dj_dual_deck', name: 'Doble Platina DJ', category: 'Música', description: 'Dos platos girando en sentidos opuestos con la carátula en sus etiquetas, brazos móviles, crossfader y vúmetros LED.', badge: '🎛️ Doble Deck' },
+  { id: 'cover_cassette_mixtape', name: 'Casete Mixtape', category: 'Música', description: 'Casete vintage con etiqueta escrita a mano, miniatura de la carátula, carretes girando y cinta magnética visible.', badge: '📼 Mixtape' },
+  { id: 'cover_saturn_rings', name: 'Saturno con Anillos', category: 'Cósmico', description: 'La carátula es un planeta con sombra esférica y anillos dorados que pasan por delante y por detrás, escoltada por lunas.', badge: '🪐 Saturno' },
+  { id: 'cover_moon_phases', name: 'Fases Lunares', category: 'Cósmico', description: 'La carátula atraviesa su ciclo lunar con sombra viajera, rodeada por ocho mini lunas en órbita y un cielo estrellado.', badge: '🌙 Fases Lunares' },
+  { id: 'cover_aurora_veil', name: 'Velo de Aurora', category: 'Cósmico', description: 'Cortinas de aurora boreal verde, cian y violeta ondulan tras la carátula sobre un cielo polar con montañas.', badge: '🌌 Aurora' },
+  { id: 'cover_galaxy_spiral', name: 'Galaxia Espiral', category: 'Cósmico', description: 'Tres brazos de estrellas y nebulosas giran alrededor de la carátula, convertida en el núcleo luminoso de la galaxia.', badge: '🌠 Galaxia' },
+  { id: 'cover_flower_bloom', name: 'Flor Geométrica', category: 'Naturaleza', description: 'Doce pétalos de cristal se abren y cierran al ritmo del volumen, con polen dorado orbitando la carátula central.', badge: '🌸 Flor' },
+  { id: 'cover_butterfly_wings', name: 'Mariposa de Cristal', category: 'Naturaleza', description: 'Cuatro alas translúcidas aletean con la carátula proyectada en su interior y un medallón circular en el torso.', badge: '🦋 Mariposa' },
+  { id: 'cover_kaleidoscope', name: 'Caleidoscopio', category: 'Arte & Diseño', description: 'Doce cuñas simétricas reflejan y giran fragmentos de la carátula como un caleidoscopio, con aro de cuentas doradas.', badge: '🔷 Caleidoscopio' },
+  { id: 'cover_lotus_mandala', name: 'Loto Mandala', category: 'Arte & Diseño', description: 'Anillos concéntricos de pétalos de loto respiran y contrarrotan en tonos sagrados alrededor de la carátula.', badge: '🪷 Loto Mandala' },
+  { id: 'cover_arcade_crt', name: 'Gabinete Arcade CRT', category: 'Retro Digital', description: 'Recreativa con marquesina luminosa, joystick, botones y pantalla CRT curvada donde se juega la carátula con scanlines.', badge: '🕹️ Arcade CRT' },
+  { id: 'cover_vhs_tracking', name: 'Cinta VHS con Tracking', category: 'Retro Digital', description: 'Televisor retro con la carátula en pantalla, banda de tracking desplazada, ruido estático, timecode y antena.', badge: '📺 VHS Tracking' },
+  { id: 'cover_glitch_signal', name: 'Señal Glitch', category: 'Cyberpunk', description: 'La carátula se rompe en franjas desplazadas con aberración cromática, macrobloques y avisos intermitentes de señal perdida.', badge: '📡 Glitch' },
+  { id: 'cover_pixel_mosaic', name: 'Mosaico de Píxeles', category: 'Retro Digital', description: 'La portada se divide en 196 azulejos que ondulan y se separan al ritmo, con marco de píxeles persiguiendo colores.', badge: '🧩 Mosaico Pixel' },
+  { id: 'cover_holo_card', name: 'Carta Holográfica', category: 'Holograma', description: 'Carta coleccionable con marco metálico, estadísticas, rareza y un barrido de foil arcoíris que cruza la carátula.', badge: '🃏 Carta Holo' },
+  { id: 'cover_radial_equalizer', name: 'Ecualizador Radial Cinético', category: 'Música', description: '48 barras de espectro con picos flotantes y simetría especular laten alrededor de la carátula, con escalas de frecuencia.', badge: '🎚️ Ecualizador Radial' },
+  { id: 'cover_led_matrix', name: 'Matriz LED', category: 'Retro Digital', description: 'Panel de 289 LEDs reconstruye la carátula punto por punto con olas de brillo y un anillo de luces persiguiendo el perímetro.', badge: '🔴 Matriz LED' },
+  { id: 'cover_wireframe_globe', name: 'Globo Wireframe con Escaneo', category: 'Holograma', description: 'Meridianos y paralelos giran en 3D alrededor de la carátula mientras un anillo de escaneo láser recorre la esfera.', badge: '🌐 Globo Wireframe' },
+  { id: 'cover_stained_glass', name: 'Vitral Gótico', category: 'Arte & Diseño', description: 'Rosetón de doce vidrieras de colores con emplomado oscuro, piedra tallada y haces de luz enmarcando la carátula.', badge: '🪟 Vitral Gótico' },
+  { id: 'cover_origami_crane', name: 'Grulla de Origami', category: 'Arte & Diseño', description: 'Grulla de papel plegado que aletea bajo la luna; su cuerpo es un rombo de papel con la carátula y pliegues marcados.', badge: '🕊️ Grulla Origami' },
+  { id: 'cover_paper_lantern', name: 'Farol de Papel', category: 'Arte & Diseño', description: 'Linterna colgante que se balancea con costillas curvas, luz cálida interior, borla oscilante y la carátula en su panel.', badge: '🏮 Farol Papel' },
+  { id: 'cover_hourglass', name: 'Reloj de Arena', category: 'Escénico', description: 'Reloj de arena con columnas de latón donde la carátula es el núcleo y la arena dorada fluye alrededor en remolino.', badge: '⏳ Reloj Arena' },
+  { id: 'cover_vintage_camera', name: 'Cámara Antigua', category: 'Arte & Diseño', description: 'Cámara réflex de cuero con diales giratorios, visor, flash intermitente y la carátula dentro de su objetivo con anillo de enfoque.', badge: '📷 Cámara Antigua' },
+  { id: 'cover_film_projector', name: 'Tira de Película 35 mm', category: 'Música', description: 'Aro de película con perforaciones de arrastre y ocho fotogramas de la carátula gira alrededor del fotograma principal y su haz de luz.', badge: '🎞️ Tira 35 mm' },
+  { id: 'cover_porcelain_plate', name: 'Plato de Porcelana', category: 'Arte & Diseño', description: 'Vajilla fina con borde festoneado, guardas de cobalto y oro que giran lentamente, y la carátula esmaltada en la parte honda.', badge: '🍽️ Porcelana' },
+  { id: 'cover_isometric_cube', name: 'Cubo Isométrico', category: 'Arte & Diseño', description: 'Cubo flotante con la carátula proyectada en sus tres caras visibles, aristas luminosas, nodos pulsantes y mosaicos en órbita.', badge: '🧊 Cubo Isométrico' }
 ];
 
 export interface PlayerState {

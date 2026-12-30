@@ -1,1157 +1,1436 @@
-// Set 4 (58-64): nuevos conceptos sci-fi con carátula.
+// Set 4 (57-64): estilos artísticos, arquitectónicos y objetos con la carátula integrada.
 import {
   CoverOrbRenderer,
   TAU,
   prand,
   withAlpha,
+  roundRectPath,
+  drawCoverRect,
   drawCoverCircle,
-  glowCircle
+  paintCoverFitted,
+  glowCircle,
+  drawStar
 } from './coverOrbShared';
 
-/* 58. ONDAS GRAVITACIONALES — Malla espacio-tiempo deformada por ondas que emanan de la carátula. */
-export const renderCoverGraviton: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+// ============================================================================
+// 57. VITRAL GÓTICO (rosetón de vidrieras con la carátula en el centro)
+// ============================================================================
+export const renderCoverStainedGlass: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
   ctx.save();
   ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 2.8) + vol * 0.25;
-  const gridCol = '#67e8f9';
 
-  const bg = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#16204a');
-  bg.addColorStop(0.55, '#080c20');
-  bg.addColorStop(1, '#01020a');
-  ctx.fillStyle = bg;
+  glowCircle(ctx, 0, 0, r * 1.16, '#fbbf24', 0.34);
+
+  // Muro de piedra
+  const outerR = r * 0.99;
+  const wall = ctx.createRadialGradient(-outerR * 0.3, -outerR * 0.3, outerR * 0.2, 0, 0, outerR);
+  wall.addColorStop(0, '#78716c');
+  wall.addColorStop(0.6, '#44403c');
+  wall.addColorStop(1, '#1c1917');
+  ctx.fillStyle = wall;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.arc(0, 0, outerR, 0, TAU);
   ctx.fill();
 
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.15, colors.primary, 0.24 + 0.1 * pulse);
-  ctx.restore();
+  const glassR = r * 0.86;
+  const innerR = r * 0.55;
+  const wedges = 12;
+  const jewelColors = ['#dc2626', '#2563eb', '#f59e0b', '#7c3aed', '#059669', '#db2777', '#0891b2', '#ea580c'];
 
-  ctx.save();
+  // Luz que atraviesa la vidriera
+  const light = ctx.createRadialGradient(0, 0, innerR, 0, 0, glassR);
+  light.addColorStop(0, 'rgba(255, 251, 235, 0.55)');
+  light.addColorStop(1, 'rgba(255, 251, 235, 0)');
+  ctx.fillStyle = light;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.965, 0, TAU);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'lighter';
-
-  const warpPoint = (u: number, v: number) => {
-    const dist = Math.hypot(u, v);
-    const safe = dist || 0.0001;
-    const wave = Math.sin(dist * 8.5 - step * 3.1) * 0.045 * (0.35 + dist) * Math.exp(-dist * 0.5);
-    const pull = 1 - 0.3 * Math.exp(-dist * dist * 3.2);
-    const bx = u * r;
-    const by = v * r;
-    return {
-      x: (bx + (bx / safe) * wave * r * 0.7) * pull,
-      y: (by + (by / safe) * wave * r * 0.7) * pull,
-      d: dist
-    };
-  };
-
-  // Líneas horizontales de la malla
-  const lines = 11;
-  const samples = 30;
-  for (let li = 0; li < lines; li++) {
-    const v = -1.08 + (li / (lines - 1)) * 2.16;
-    ctx.beginPath();
-    for (let s = 0; s <= samples; s++) {
-      const u = -1.1 + (s / samples) * 2.2;
-      const p = warpPoint(u, v);
-      if (s === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
-    ctx.strokeStyle = withAlpha(gridCol, 0.2 + 0.14 * Math.abs(Math.sin(step * 1.6 + li * 0.7)));
-    ctx.lineWidth = r * 0.011;
-    ctx.stroke();
-  }
-  // Líneas verticales
-  for (let li = 0; li < lines; li++) {
-    const u = -1.08 + (li / (lines - 1)) * 2.16;
-    ctx.beginPath();
-    for (let s = 0; s <= samples; s++) {
-      const v = -1.1 + (s / samples) * 2.2;
-      const p = warpPoint(u, v);
-      if (s === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
-    ctx.strokeStyle = withAlpha(colors.secondary || '#a78bfa', 0.18 + 0.14 * Math.abs(Math.sin(step * 1.6 + li * 0.9 + 1.3)));
-    ctx.lineWidth = r * 0.011;
-    ctx.stroke();
-  }
-
-  // Anillos de onda gravitacional expansivos
-  for (let k = 0; k < 4; k++) {
-    const p = (step * 0.27 + k / 4) % 1;
-    const rad = r * (0.4 + p * 0.58);
-    ctx.strokeStyle = withAlpha(k % 2 ? colors.secondary || '#a78bfa' : gridCol, (1 - p) * 0.55);
-    ctx.lineWidth = r * 0.022 * (1 - p) + 1;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rad, rad * 0.86, 0, 0, TAU);
-    ctx.stroke();
-    ctx.strokeStyle = withAlpha('#ffffff', (1 - p) * 0.35);
-    ctx.lineWidth = r * 0.008;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rad, rad * 0.86, 0, 0, TAU);
-    ctx.stroke();
-  }
-
-  // Estrellas atrapadas en la malla
-  for (let i = 0; i < 26; i++) {
-    const a = prand(i + 12) * TAU;
-    const d = r * (0.48 + 0.46 * prand(i + 40));
-    const tw = 0.35 + 0.55 * Math.abs(Math.sin(step * 2 + i * 1.3));
-    ctx.fillStyle = withAlpha('#ffffff', tw);
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * d, Math.sin(a) * d, r * 0.012, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Núcleo masivo: carátula
-  const coreR = r * (0.355 + 0.011 * Math.sin(step * 2.8) + vol * 0.012);
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.7, gridCol, 0.34 + 0.14 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-  ctx.strokeStyle = '#e0f2fe';
-  ctx.lineWidth = r * 0.028;
-  ctx.shadowColor = gridCol;
-  ctx.shadowBlur = 18 + 10 * pulse;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha(colors.secondary || '#a78bfa', 0.85);
-  ctx.lineWidth = r * 0.014;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.035, 0, TAU);
-  ctx.stroke();
-
-  // Lente gravitacional: arcos curvados arriba y abajo
-  ctx.strokeStyle = withAlpha('#e0f2fe', 0.62);
-  ctx.lineWidth = r * 0.018;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, coreR * 1.25, coreR * 0.95, 0, Math.PI * 1.12, Math.PI * 1.88);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(0, 0, coreR * 1.25, coreR * 0.95, 0, Math.PI * 0.12, Math.PI * 0.88);
-  ctx.stroke();
-
-  ctx.restore();
-};
-
-/* 59. NUBE CUÁNTICA — Nube probabilística de electrones y orbitales rodeando la carátula. */
-export const renderCoverQuantumCloud: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
-  ctx.save();
-  ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.3) + vol * 0.25;
-  const palette = ['#67e8f9', '#c084fc', '#f0abfc', '#818cf8', '#fde68a'];
-
-  const bg = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#191542');
-  bg.addColorStop(0.55, '#080a22');
-  bg.addColorStop(1, '#010109');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.arc(0, 0, glassR, 0, TAU);
   ctx.fill();
 
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.15, '#818cf8', 0.24 + 0.1 * pulse);
-  ctx.restore();
+  // Cuñas de vidrio de colores
+  for (let i = 0; i < wedges; i++) {
+    const a0 = (i / wedges) * TAU - Math.PI / 2 + 0.025;
+    const a1 = ((i + 1) / wedges) * TAU - Math.PI / 2 - 0.025;
+    const mid = (a0 + a1) / 2;
+    const col = jewelColors[i % jewelColors.length];
+    const shimmer = 0.72 + 0.28 * Math.abs(Math.sin(step * 1.8 + i * 1.3 + vol));
 
-  const coreR = r * (0.34 + 0.012 * Math.sin(step * 3.3) + vol * 0.012);
-
-  // Nube de probabilidad: puntos en capas con rotación diferencial
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.965, 0, TAU);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 190; i++) {
-    const layer = i % 5;
-    const baseD = coreR + r * (0.04 + layer * 0.09) + (prand(i + 5) - 0.5) * r * 0.11;
-    const dir = i % 2 === 0 ? 1 : -1;
-    const ang = prand(i + 17) * TAU + step * (0.35 + 0.16 * layer) * dir;
-    const wobble = Math.sin(step * 2.2 + i * 0.8) * r * 0.025;
-    const d = baseD + wobble;
-    const px = Math.cos(ang) * d;
-    const py = Math.sin(ang) * d * 0.92;
-    const col = palette[i % palette.length];
-    const tw = 0.3 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(step * 2.6 + i * 1.4), 2);
-    const size = r * (0.009 + 0.02 * prand(i + 50));
-    ctx.fillStyle = withAlpha(col, tw * 0.75);
-    ctx.beginPath();
-    ctx.arc(px, py, size, 0, TAU);
-    ctx.fill();
-  }
-
-  // Ondas de densidad: anillos punteados respirando
-  for (let k = 0; k < 3; k++) {
-    const p = 0.5 + 0.5 * Math.sin(step * 1.8 + k * 2.1);
-    const rad = r * (0.56 + k * 0.14 + p * 0.03);
     ctx.save();
-    ctx.rotate(step * (k % 2 ? -0.25 : 0.2) + k);
-    ctx.strokeStyle = withAlpha(palette[k + 1], 0.3 + 0.2 * p);
-    ctx.lineWidth = r * 0.012;
-    ctx.setLineDash([r * 0.018, r * 0.06]);
     ctx.beginPath();
-    ctx.arc(0, 0, rad, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-  ctx.restore();
-
-  // Carátula: núcleo atómico
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.75, '#a78bfa', 0.34 + 0.15 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-  ctx.strokeStyle = '#ede9fe';
-  ctx.lineWidth = r * 0.028;
-  ctx.shadowColor = '#a78bfa';
-  ctx.shadowBlur = 18 + 12 * pulse;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha('#c4b5fd', 0.85);
-  ctx.lineWidth = r * 0.014;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.036, 0, TAU);
-  ctx.stroke();
-
-  // Orbitales elípticos con electrones
-  const orbitData = [
-    { rx: r * 0.86, ry: r * 0.3, rot: 0.3, col: '#67e8f9', dir: 1 },
-    { rx: r * 0.84, ry: r * 0.32, rot: 1.35, col: '#f0abfc', dir: -1 },
-    { rx: r * 0.88, ry: r * 0.27, rot: 2.45, col: '#fde68a', dir: 1 }
-  ];
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  orbitData.forEach((o, i) => {
-    const rot = o.rot + step * 0.12 * o.dir;
-    ctx.save();
-    ctx.rotate(rot);
-    ctx.strokeStyle = withAlpha(o.col, 0.38);
-    ctx.lineWidth = r * 0.016;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, o.rx, o.ry, 0, 0, TAU);
-    ctx.stroke();
-    const ang = step * 2.2 * o.dir + i * 2.2;
-    for (let t = 8; t >= 1; t--) {
-      const a = ang - t * 0.085 * o.dir;
-      const ex = Math.cos(a) * o.rx;
-      const ey = Math.sin(a) * o.ry;
-      ctx.fillStyle = withAlpha(o.col, (1 - t / 9) * 0.55);
-      ctx.beginPath();
-      ctx.arc(ex, ey, r * 0.03 * (1 - t / 11), 0, TAU);
-      ctx.fill();
-    }
-    const ex = Math.cos(ang) * o.rx;
-    const ey = Math.sin(ang) * o.ry;
-    glowCircle(ctx, ex, ey, r * 0.14, o.col, 0.9);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ex, ey, r * 0.042, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  });
-  ctx.restore();
-
-  // Destellos cuánticos
-  for (let i = 0; i < 10; i++) {
-    const a = prand(i + 31) * TAU + step * 0.18;
-    const d = r * (0.52 + 0.4 * prand(i + 70));
-    const tw = 0.3 + 0.65 * Math.abs(Math.sin(step * 2.8 + i * 1.6));
-    glowCircle(ctx, Math.cos(a) * d, Math.sin(a) * d, r * 0.04, '#ffffff', 0.5 * tw);
-  }
-
-  ctx.restore();
-};
-
-/* 60. LLAMARADA SOLAR — Sol con la carátula de núcleo, rayos giratorios y prominencias arqueadas. */
-export const renderCoverSolarFlare: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
-  ctx.save();
-  ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.6) + vol * 0.3;
-  const coreR = r * (0.39 + 0.012 * Math.sin(step * 3.6) + vol * 0.012);
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.18, '#f97316', 0.34 + 0.12 * pulse);
-  glowCircle(ctx, 0, 0, r * 0.86, '#fde047', 0.22 + 0.1 * pulse);
-  ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.97, 0, TAU);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'lighter';
-
-  // Rayos solares giratorios
-  ctx.save();
-  ctx.rotate(step * 0.2);
-  const rayCount = 28;
-  for (let i = 0; i < rayCount; i++) {
-    const a = (i * TAU) / rayCount;
-    const flick = 0.5 + 0.5 * Math.sin(step * 3.2 + i * 1.9);
-    const len = coreR + r * (0.09 + 0.14 * prand(i + 7) + 0.07 * flick + vol * 0.03);
-    const halfW = r * (i % 2 === 0 ? 0.075 : 0.05);
-    const g = ctx.createLinearGradient(Math.cos(a) * coreR, Math.sin(a) * coreR, Math.cos(a) * len, Math.sin(a) * len);
-    const col = i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#fb923c' : '#f472b6';
-    g.addColorStop(0, withAlpha(col, 0.85));
-    g.addColorStop(1, withAlpha(col, 0));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a - 0.035) * coreR, Math.sin(a - 0.035) * coreR);
-    ctx.lineTo(Math.cos(a) * len - Math.sin(a) * halfW, Math.sin(a) * len + Math.cos(a) * halfW);
-    ctx.lineTo(Math.cos(a) * len + Math.sin(a) * halfW, Math.sin(a) * len - Math.cos(a) * halfW);
-    ctx.lineTo(Math.cos(a + 0.035) * coreR, Math.sin(a + 0.035) * coreR);
+    ctx.arc(0, 0, glassR - r * 0.02, a0, a1);
+    ctx.arc(0, 0, innerR + r * 0.03, a1, a0, true);
     ctx.closePath();
+    const g = ctx.createLinearGradient(
+      Math.cos(mid) * innerR,
+      Math.sin(mid) * innerR,
+      Math.cos(mid) * glassR,
+      Math.sin(mid) * glassR
+    );
+    g.addColorStop(0, withAlpha(col, 0.55 * shimmer));
+    g.addColorStop(0.55, withAlpha(col, 0.9 * shimmer));
+    g.addColorStop(1, withAlpha('#fff7ed', 0.72 * shimmer));
+    ctx.fillStyle = g;
     ctx.fill();
-  }
-  ctx.restore();
 
-  // Remolinos de plasma
-  for (let i = 0; i < 46; i++) {
-    const layer = i % 4;
-    const dir = i % 2 === 0 ? 1 : -1;
-    const a = prand(i + 5) * TAU + step * (0.9 + layer * 0.18) * dir;
-    const d = coreR + r * (0.05 + layer * 0.085) + Math.sin(step * 3 + i) * r * 0.03;
-    const col = i % 3 === 0 ? '#fde68a' : i % 3 === 1 ? '#fb923c' : '#f472b6';
-    ctx.fillStyle = withAlpha(col, 0.35 + 0.45 * Math.abs(Math.sin(step * 2.8 + i * 1.1)));
+    // Pliegue interior de la vidriera
+    ctx.strokeStyle = withAlpha('#ffffff', 0.35);
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * d, Math.sin(a) * d, r * (0.01 + 0.015 * prand(i + 30)), 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
+    ctx.moveTo(Math.cos(mid) * innerR, Math.sin(mid) * innerR);
+    ctx.lineTo(Math.cos(mid) * (glassR - r * 0.03), Math.sin(mid) * (glassR - r * 0.03));
+    ctx.stroke();
 
-  // Corona expansiva
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < 3; k++) {
-    const p = (step * 0.3 + k / 3) % 1;
-    ctx.strokeStyle = withAlpha(k % 2 ? '#fdba74' : '#fde68a', (1 - p) * 0.55);
-    ctx.lineWidth = r * 0.026 * (1 - p) + 1;
+    // Pieza de vidrio secundaria (rombo)
+    const dm = glassR * 0.87;
+    const dx = Math.cos(mid) * dm;
+    const dy = Math.sin(mid) * dm;
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.rotate(mid + Math.PI / 4);
+    ctx.fillStyle = withAlpha(i % 2 === 0 ? '#fef3c7' : jewelColors[(i + 3) % jewelColors.length], 0.85);
+    ctx.fillRect(-r * 0.055, -r * 0.055, r * 0.11, r * 0.11);
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = r * 0.022;
+    ctx.strokeRect(-r * 0.055, -r * 0.055, r * 0.11, r * 0.11);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // Emplomado oscuro (plomo) de las cuñas
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = r * 0.034;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, glassR, 0, TAU);
+  ctx.stroke();
+  for (let i = 0; i < wedges; i++) {
+    const a = (i / wedges) * TAU - Math.PI / 2;
     ctx.beginPath();
-    ctx.arc(0, 0, coreR + r * (0.05 + p * 0.5), 0, TAU);
+    ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+    ctx.lineTo(Math.cos(a) * glassR, Math.sin(a) * glassR);
     ctx.stroke();
   }
-  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR, 0, TAU);
+  ctx.stroke();
 
-  // Prominencias solares
+  // Arcos apuntados góticos dentro de cada cuña
+  ctx.strokeStyle = 'rgba(24, 24, 27, 0.75)';
+  ctx.lineWidth = r * 0.018;
+  for (let i = 0; i < wedges; i++) {
+    const a = ((i + 0.5) / wedges) * TAU - Math.PI / 2;
+    const midR = (innerR + glassR) / 2;
+    const tx = Math.cos(a) * (glassR - r * 0.09);
+    const ty = Math.sin(a) * (glassR - r * 0.09);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a - 0.12) * midR, Math.sin(a - 0.12) * midR);
+    ctx.quadraticCurveTo(Math.cos(a - 0.03) * (glassR - r * 0.12), Math.sin(a - 0.03) * (glassR - r * 0.12), tx, ty);
+    ctx.quadraticCurveTo(Math.cos(a + 0.03) * (glassR - r * 0.12), Math.sin(a + 0.03) * (glassR - r * 0.12), Math.cos(a + 0.12) * midR, Math.sin(a + 0.12) * midR);
+    ctx.stroke();
+  }
+
+  // Rosetón central con la carátula
+  const coverR = r * 0.44;
+  glowCircle(ctx, 0, 0, coverR * 1.65, '#fef3c7', 0.5);
+  drawCoverCircle(ctx, img, isLoaded, 0, 0, coverR, colors);
+
+  // Marco de piedra y plomo alrededor de la carátula
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = r * 0.055;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR + r * 0.02, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = '#d4a017';
+  ctx.lineWidth = r * 0.022;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR + r * 0.02, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR - r * 0.01, 0, TAU);
+  ctx.stroke();
+
+  // Pequeñas gemas en el perímetro
+  for (let i = 0; i < 12; i++) {
+    const a = ((i + 0.5) / 12) * TAU - Math.PI / 2;
+    const gx = Math.cos(a) * innerR;
+    const gy = Math.sin(a) * innerR;
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(gx, gy, r * 0.028, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Aro de piedra exterior con juntas
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = r * 0.055;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.95, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.stroke();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.92, Math.sin(a) * r * 0.92);
+    ctx.lineTo(Math.cos(a) * r * 0.995, Math.sin(a) * r * 0.995);
+    ctx.stroke();
+  }
+
+  // Rayos de luz cálida
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 6; i++) {
-    const base = i * (TAU / 6) + step * 0.08 + 0.2;
-    const h = r * (0.16 + 0.12 * Math.abs(Math.sin(step * 2.1 + i * 1.6)) + vol * 0.08);
-    const flick = 0.6 + 0.4 * Math.abs(Math.sin(step * 3 + i * 1.3));
-    ctx.save();
-    ctx.rotate(base);
-    const r0 = coreR * Math.cos(0.17);
-    const y0 = coreR * Math.sin(0.17);
-    const reach = coreR + h;
-    ctx.strokeStyle = withAlpha(i % 2 ? '#fb923c' : '#fbbf24', 0.85 * flick);
-    ctx.lineWidth = r * 0.045;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = '#f97316';
-    ctx.shadowBlur = 16;
+    const a = (i / 6) * TAU + step * 0.12;
+    const lg = ctx.createLinearGradient(0, 0, Math.cos(a) * r * 1.1, Math.sin(a) * r * 1.1);
+    lg.addColorStop(0, 'rgba(254, 243, 199, 0.22)');
+    lg.addColorStop(1, 'rgba(254, 243, 199, 0)');
+    ctx.fillStyle = lg;
     ctx.beginPath();
-    ctx.moveTo(r0, -y0);
-    ctx.bezierCurveTo(reach * 0.98, -reach * 0.3, reach * 0.98, reach * 0.3, r0, y0);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = withAlpha('#fffbeb', 0.85 * flick);
-    ctx.lineWidth = r * 0.015;
-    ctx.beginPath();
-    ctx.moveTo(r0, -y0);
-    ctx.bezierCurveTo(reach * 0.98, -reach * 0.3, reach * 0.98, reach * 0.3, r0, y0);
-    ctx.stroke();
-    // Nodo brillante en la cima de la prominencia
-    glowCircle(ctx, reach * 0.98, 0, r * 0.07, '#fff7ed', 0.8 * flick);
-    ctx.fillStyle = `rgba(255,255,255,${0.85 * flick})`;
-    ctx.beginPath();
-    ctx.arc(reach * 0.98, 0, r * 0.018, 0, TAU);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a - 0.12) * r * 1.25, Math.sin(a - 0.12) * r * 1.25);
+    ctx.lineTo(Math.cos(a + 0.12) * r * 1.25, Math.sin(a + 0.12) * r * 1.25);
+    ctx.closePath();
     ctx.fill();
-    ctx.restore();
   }
   ctx.restore();
 
-  // Núcleo solar: carátula
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.65, '#fde047', 0.36 + 0.16 * pulse);
   ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
+};
 
-  // Tinte cálido en el borde
+// ============================================================================
+// 58. GRULLA DE ORIGAMI (figura de papel plegado con la carátula en el cuerpo)
+// ============================================================================
+export const renderCoverOrigamiCrane: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
   ctx.save();
-  const rim = ctx.createRadialGradient(0, 0, coreR * 0.72, 0, 0, coreR);
-  rim.addColorStop(0, 'rgba(251,146,60,0)');
-  rim.addColorStop(1, 'rgba(251,146,60,0.35)');
-  ctx.fillStyle = rim;
+  ctx.translate(cx, cy);
+
+  // Cielo suave
+  const sky = ctx.createLinearGradient(0, -r, 0, r);
+  sky.addColorStop(0, '#1e1b4b');
+  sky.addColorStop(0.55, '#4c1d95');
+  sky.addColorStop(1, '#831843');
+  ctx.fillStyle = sky;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
+  ctx.arc(0, 0, r * 0.99, 0, TAU);
+  ctx.fill();
+
+  glowCircle(ctx, 0, 0, r * 1.05, '#fbcfe8', 0.3);
+
+  // Lunas y nubes de papel
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.85)';
+  ctx.beginPath();
+  ctx.arc(r * 0.55, -r * 0.56, r * 0.17, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(30, 27, 75, 0.92)';
+  ctx.beginPath();
+  ctx.arc(r * 0.62, -r * 0.62, r * 0.15, 0, TAU);
+  ctx.fill();
+
+  for (let i = 0; i < 14; i++) {
+    const x = (prand(i + 4) - 0.5) * r * 1.7;
+    const y = (prand(i + 20) - 0.5) * r * 1.6;
+    ctx.fillStyle = `rgba(255,255,255,${0.2 + 0.6 * Math.abs(Math.sin(step * 1.6 + i))})`;
+    ctx.fillRect(x, y, r * 0.018, r * 0.018);
+  }
+
+  ctx.rotate(Math.sin(step * 0.8) * 0.08 + 0.04);
+  const flap = Math.sin(step * 1.9) * r * 0.11 * (0.55 + vol * 0.45);
+
+  const paper = (x0: number, y0: number, x1: number, y1: number, light: string, dark: string) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, light);
+    g.addColorStop(0.55, '#f8fafc');
+    g.addColorStop(1, dark);
+    return g;
+  };
+
+  // Sombra flotante
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.88, r * 0.62, r * 0.09, 0, 0, TAU);
+  ctx.fill();
+
+  // Cola
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.16, r * 0.12);
+  ctx.lineTo(-r * 0.74, r * 0.64);
+  ctx.lineTo(-r * 0.52, r * 0.2);
+  ctx.closePath();
+  ctx.fillStyle = paper(-r * 0.16, r * 0.12, -r * 0.74, r * 0.64, '#fef3c7', '#c4b5fd');
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(30, 27, 75, 0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Cuello y cabeza
+  ctx.beginPath();
+  ctx.moveTo(r * 0.16, -r * 0.08);
+  ctx.lineTo(r * 0.4, -r * 0.56);
+  ctx.lineTo(r * 0.62, -r * 0.6);
+  ctx.lineTo(r * 0.5, -r * 0.44);
+  ctx.lineTo(r * 0.28, r * 0.06);
+  ctx.closePath();
+  ctx.fillStyle = paper(r * 0.16, -r * 0.08, r * 0.62, -r * 0.6, '#ffffff', '#e9d5ff');
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(30, 27, 75, 0.35)';
+  ctx.stroke();
+  // Ojo
+  ctx.fillStyle = '#1e1b4b';
+  ctx.beginPath();
+  ctx.arc(r * 0.55, -r * 0.545, r * 0.018, 0, TAU);
+  ctx.fill();
+
+  // Ala izquierda
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.24, -r * 0.1);
+  ctx.lineTo(-r * 0.99, -r * 0.56 + flap);
+  ctx.lineTo(-r * 0.82, r * 0.14 + flap * 0.45);
+  ctx.lineTo(-r * 0.26, r * 0.22);
+  ctx.closePath();
+  const lw = ctx.createLinearGradient(-r * 0.24, -r * 0.1, -r * 0.99, r * 0.14);
+  lw.addColorStop(0, '#ffffff');
+  lw.addColorStop(0.45, '#f5f3ff');
+  lw.addColorStop(0.75, '#ddd6fe');
+  lw.addColorStop(1, '#a78bfa');
+  ctx.fillStyle = lw;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(30, 27, 75, 0.4)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  // Pliegues del ala izquierda
+  ctx.strokeStyle = 'rgba(109, 40, 217, 0.32)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.26, r * 0.04);
+  ctx.lineTo(-r * 0.96, -r * 0.52 + flap);
+  ctx.moveTo(-r * 0.3, r * 0.15);
+  ctx.lineTo(-r * 0.8, r * 0.1 + flap * 0.45);
+  ctx.stroke();
+
+  // Ala derecha
+  ctx.beginPath();
+  ctx.moveTo(r * 0.24, -r * 0.1);
+  ctx.lineTo(r * 0.99, -r * 0.56 + flap);
+  ctx.lineTo(r * 0.82, r * 0.14 + flap * 0.45);
+  ctx.lineTo(r * 0.26, r * 0.22);
+  ctx.closePath();
+  const rw = ctx.createLinearGradient(r * 0.24, -r * 0.1, r * 0.99, r * 0.14);
+  rw.addColorStop(0, '#fdf4ff');
+  rw.addColorStop(0.45, '#fae8ff');
+  rw.addColorStop(0.75, '#f0abfc');
+  rw.addColorStop(1, '#c084fc');
+  ctx.fillStyle = rw;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(30, 27, 75, 0.4)';
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(162, 28, 175, 0.3)';
+  ctx.beginPath();
+  ctx.moveTo(r * 0.26, r * 0.04);
+  ctx.lineTo(r * 0.96, -r * 0.52 + flap);
+  ctx.moveTo(r * 0.3, r * 0.15);
+  ctx.lineTo(r * 0.8, r * 0.1 + flap * 0.45);
+  ctx.stroke();
+
+  // Cuerpo: rombo de papel con la carátula
+  const bodyPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.48);
+    ctx.lineTo(r * 0.38, -r * 0.06);
+    ctx.lineTo(0, r * 0.44);
+    ctx.lineTo(-r * 0.38, -r * 0.06);
+    ctx.closePath();
+  };
+  ctx.shadowColor = 'rgba(0,0,0,0.4)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
+  bodyPath();
+  ctx.fillStyle = '#f8fafc';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+
+  ctx.save();
+  bodyPath();
+  ctx.clip();
+  paintCoverFitted(ctx, img, isLoaded, -r * 0.4, -r * 0.5, r * 0.8, r * 0.96, colors);
+  // Brillo de pliegue central
+  const fold = ctx.createLinearGradient(-r * 0.38, -r * 0.48, r * 0.38, r * 0.44);
+  fold.addColorStop(0, 'rgba(255,255,255,0.35)');
+  fold.addColorStop(0.5, 'rgba(255,255,255,0)');
+  fold.addColorStop(1, 'rgba(30,27,75,0.35)');
+  ctx.fillStyle = fold;
+  ctx.fillRect(-r * 0.4, -r * 0.5, r * 0.8, r * 0.96);
+  ctx.restore();
+
+  // Marco de papel y línea de pliegue
+  bodyPath();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = r * 0.035;
+  ctx.stroke();
+  bodyPath();
+  ctx.strokeStyle = 'rgba(30, 27, 75, 0.3)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.45);
+  ctx.lineTo(0, r * 0.4);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Grullas pequeñas de papel flotando
+  for (let i = 0; i < 3; i++) {
+    const a = step * 0.5 + i * 2.1;
+    const gx = Math.cos(a) * r * 0.74;
+    const gy = Math.sin(a * 1.3) * r * 0.55;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(a);
+    ctx.fillStyle = withAlpha(i === 0 ? '#fde68a' : '#fbcfe8', 0.9);
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.055);
+    ctx.lineTo(r * 0.085, r * 0.035);
+    ctx.lineTo(0, r * 0.015);
+    ctx.lineTo(-r * 0.085, r * 0.035);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+};
+
+// ============================================================================
+// 59. FAROL DE PAPEL (linterna colgante con paneles de la carátula y borla)
+// ============================================================================
+export const renderCoverPaperLantern: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Noche cálida
+  const night = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+  night.addColorStop(0, 'rgba(120, 53, 15, 0.35)');
+  night.addColorStop(0.65, 'rgba(30, 27, 75, 0.55)');
+  night.addColorStop(1, 'rgba(2, 6, 23, 0.95)');
+  ctx.fillStyle = night;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.99, 0, TAU);
+  ctx.fill();
+
+  // Farolillos lejanos
+  for (let i = 0; i < 8; i++) {
+    const lx = (prand(i + 2) - 0.5) * r * 1.7;
+    const ly = -r * 0.35 + prand(i + 9) * r * 0.9;
+    const tw = 0.25 + 0.6 * Math.abs(Math.sin(step * 1.5 + i * 1.7));
+    glowCircle(ctx, lx, ly, r * 0.07, '#fb923c', tw * 0.6);
+    ctx.fillStyle = `rgba(254, 215, 170, ${tw})`;
+    ctx.beginPath();
+    ctx.arc(lx, ly, r * 0.012, 0, TAU);
+    ctx.fill();
+  }
+
+  glowCircle(ctx, 0, 0, r * 1.14, '#fb923c', 0.38 + vol * 0.14);
+
+  // Todo el farol cuelga y se balancea desde la argolla superior
+  ctx.translate(0, -r);
+  ctx.rotate(Math.sin(step * 1.15) * 0.07);
+  ctx.translate(0, r);
+
+  // Cordón superior
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = r * 0.028;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(0, -r * 0.84);
+  ctx.stroke();
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = r * 0.07;
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.97, r * 0.035, 0, TAU);
+  ctx.stroke();
+
+  // Cuerpo elíptico del farol
+  const bodyRx = r * 0.72;
+  const bodyRy = r * 0.78;
+  const bodyCy = r * 0.04;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, bodyCy, bodyRx, bodyRy, 0, 0, TAU);
+  ctx.clip();
+
+  // Carátula como panel principal
+  paintCoverFitted(ctx, img, isLoaded, -bodyRx, bodyCy - bodyRy, bodyRx * 2, bodyRy * 2, colors);
+
+  // Tinte cálido de papel translúcido
+  const warm = ctx.createRadialGradient(0, bodyCy, bodyRx * 0.1, 0, bodyCy, bodyRx * 1.05);
+  warm.addColorStop(0, 'rgba(254, 215, 170, 0.32)');
+  warm.addColorStop(0.55, 'rgba(251, 146, 60, 0.26)');
+  warm.addColorStop(1, 'rgba(120, 53, 15, 0.56)');
+  ctx.fillStyle = warm;
+  ctx.fillRect(-bodyRx, bodyCy - bodyRy, bodyRx * 2, bodyRy * 2);
+
+  // Costillas verticales curvas
+  const ribCount = 7;
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.6)';
+  ctx.lineWidth = r * 0.02;
+  for (let i = 1; i < ribCount; i++) {
+    const rx = bodyRx * Math.cos((i / ribCount) * Math.PI);
+    ctx.beginPath();
+    ctx.ellipse(0, bodyCy, Math.abs(rx), bodyRy, 0, 0, TAU);
+    ctx.stroke();
+  }
+
+  // Costillas horizontales
+  for (let j = -2; j <= 2; j++) {
+    const t = j / 2.6;
+    const ry = bodyRy * (1 - Math.abs(t) * 0.55);
+    const yy = bodyCy + t * bodyRy * 0.8;
+    ctx.beginPath();
+    ctx.ellipse(0, yy, Math.sqrt(Math.max(0.01, 1 - Math.pow((yy - bodyCy) / bodyRy, 2))) * bodyRx, r * 0.035, 0, 0, TAU);
+    ctx.stroke();
+  }
+
+  // Luz interior pulsante
+  const innerGlow = ctx.createRadialGradient(0, bodyCy + r * 0.12, 0, 0, bodyCy + r * 0.12, bodyRx * 0.95);
+  innerGlow.addColorStop(0, `rgba(255, 247, 237, ${0.3 + 0.18 * Math.abs(Math.sin(step * 2))})`);
+  innerGlow.addColorStop(1, 'rgba(255, 247, 237, 0)');
+  ctx.fillStyle = innerGlow;
+  ctx.fillRect(-bodyRx, bodyCy - bodyRy, bodyRx * 2, bodyRy * 2);
+
+  // Reflejo del papel
+  const paperSheen = ctx.createLinearGradient(-bodyRx, -bodyRy, bodyRx * 0.4, bodyRy);
+  paperSheen.addColorStop(0, 'rgba(255,255,255,0.24)');
+  paperSheen.addColorStop(0.35, 'rgba(255,255,255,0)');
+  ctx.fillStyle = paperSheen;
+  ctx.fillRect(-bodyRx, bodyCy - bodyRy, bodyRx * 2, bodyRy * 2);
+  ctx.restore();
+
+  // Contorno del farol
+  ctx.strokeStyle = '#fdba74';
+  ctx.lineWidth = r * 0.03;
+  ctx.beginPath();
+  ctx.ellipse(0, bodyCy, bodyRx, bodyRy, 0, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.75)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(0, bodyCy, bodyRx + r * 0.026, bodyRy + r * 0.02, 0, 0, TAU);
+  ctx.stroke();
+
+  // Tapa superior e inferior
+  const capGrad = ctx.createLinearGradient(-r * 0.35, 0, r * 0.35, 0);
+  capGrad.addColorStop(0, '#78350f');
+  capGrad.addColorStop(0.5, '#fbbf24');
+  capGrad.addColorStop(1, '#78350f');
+  roundRectPath(ctx, -r * 0.32, -r * 0.875, r * 0.64, r * 0.12, r * 0.03);
+  ctx.fillStyle = capGrad;
+  ctx.fill();
+  roundRectPath(ctx, -r * 0.27, r * 0.73, r * 0.54, r * 0.11, r * 0.03);
+  ctx.fillStyle = capGrad;
+  ctx.fill();
+
+  // Marco decorativo inferior
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.22, r * 0.9);
+  ctx.lineTo(r * 0.22, r * 0.9);
+  ctx.stroke();
+
+  // Borla oscilante
+  const tasselSwing = Math.sin(step * 2.1 + 0.6) * 0.16;
+  ctx.save();
+  ctx.translate(0, r * 0.9);
+  ctx.rotate(tasselSwing);
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(0, r * 0.035, r * 0.055, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = r * 0.025;
+  ctx.lineCap = 'round';
+  for (let i = -3; i <= 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * r * 0.016, r * 0.07);
+    ctx.quadraticCurveTo(i * r * 0.03, r * 0.14, i * r * 0.035 + Math.sin(step * 2.5 + i) * r * 0.02, r * 0.2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(0, r * 0.045, r * 0.034, 0, TAU);
   ctx.fill();
   ctx.restore();
 
-  // Borde incandescente
-  ctx.strokeStyle = '#fffbeb';
-  ctx.lineWidth = r * 0.03;
-  ctx.shadowColor = '#fb923c';
-  ctx.shadowBlur = 24 + 14 * pulse;
+  // Carácter decorativo
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = `700 ${Math.round(r * 0.085)}px Georgia, serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('♪', 0, bodyCy - bodyRy * 0.78);
+
+  ctx.restore();
+};
+
+// ============================================================================
+// 60. RELOJ DE ARENA (la carátula es el núcleo y la arena dorada fluye a su alrededor)
+// ============================================================================
+export const renderCoverHourglass: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  glowCircle(ctx, 0, 0, r * 1.12, '#fbbf24', 0.34);
+
+  ctx.rotate(Math.sin(step * 0.7) * 0.06);
+  const topY = -r * 0.9;
+  const botY = r * 0.9;
+
+  // Cristal de fondo (dos bulbos)
+  const bulb = (dir: number) => {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.56, dir * r * 0.86);
+    ctx.bezierCurveTo(-r * 0.78, dir * r * 0.52, -r * 0.56, dir * r * 0.2, -r * 0.14, 0);
+    ctx.lineTo(r * 0.14, 0);
+    ctx.bezierCurveTo(r * 0.56, dir * r * 0.2, r * 0.78, dir * r * 0.52, r * 0.56, dir * r * 0.86);
+    ctx.closePath();
+  };
+
+  [-1, 1].forEach(dir => {
+    bulb(dir);
+    const glass = ctx.createLinearGradient(-r * 0.6, 0, r * 0.6, 0);
+    glass.addColorStop(0, 'rgba(186, 230, 253, 0.3)');
+    glass.addColorStop(0.5, 'rgba(224, 242, 254, 0.08)');
+    glass.addColorStop(1, 'rgba(125, 211, 252, 0.26)');
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+    ctx.lineWidth = r * 0.022;
+    ctx.stroke();
+  });
+
+  // Arena superior acumulada
+  const sandGrad = ctx.createLinearGradient(0, -r * 0.7, 0, r * 0.75);
+  sandGrad.addColorStop(0, '#fef3c7');
+  sandGrad.addColorStop(0.5, '#fbbf24');
+  sandGrad.addColorStop(1, '#b45309');
+
+  ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
+  ctx.moveTo(-r * 0.42, -r * 0.48);
+  ctx.quadraticCurveTo(-r * 0.2, -r * 0.56, 0, -r * 0.68);
+  ctx.quadraticCurveTo(r * 0.2, -r * 0.56, r * 0.42, -r * 0.48);
+  ctx.bezierCurveTo(r * 0.3, -r * 0.4, r * 0.13, -r * 0.32, 0, -r * 0.3);
+  ctx.bezierCurveTo(-r * 0.13, -r * 0.32, -r * 0.3, -r * 0.4, -r * 0.42, -r * 0.48);
+  ctx.closePath();
+  ctx.fillStyle = sandGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Arena inferior acumulada
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.46, r * 0.55);
+  ctx.quadraticCurveTo(-r * 0.22, r * 0.42, 0, r * 0.33);
+  ctx.quadraticCurveTo(r * 0.22, r * 0.42, r * 0.46, r * 0.55);
+  ctx.bezierCurveTo(r * 0.48, r * 0.72, r * 0.42, r * 0.8, r * 0.3, r * 0.84);
+  ctx.lineTo(-r * 0.3, r * 0.84);
+  ctx.bezierCurveTo(-r * 0.42, r * 0.8, -r * 0.48, r * 0.72, -r * 0.46, r * 0.55);
+  ctx.closePath();
+  ctx.fillStyle = sandGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Hilos de arena cayendo a ambos lados de la carátula
+  for (let side = -1; side <= 1; side += 2) {
+    for (let i = 0; i < 12; i++) {
+      const t = ((prand(i + (side > 0 ? 5 : 50)) + step * (0.14 + vol * 0.1)) % 1);
+      const sx = side * r * (0.36 + Math.sin(t * Math.PI) * 0.16);
+      const sy = -r * 0.5 + t * r * 1.02;
+      const alpha = Math.sin(t * Math.PI) * 0.9;
+      ctx.fillStyle = `rgba(253, 230, 138, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * (0.012 + prand(i + 3) * 0.012), 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  // Remolino de arena alrededor de la carátula
+  ctx.save();
+  ctx.rotate(step * 0.5);
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([r * 0.14, r * 0.06]);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.5, r * 0.24, 0.4, 0, TAU);
   ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha('#fdba74', 0.95);
-  ctx.lineWidth = r * 0.016;
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Núcleo: carátula circular
+  const coverR = r * 0.42;
+  glowCircle(ctx, 0, 0, coverR * 1.7, '#fbbf24', 0.55);
+  drawCoverCircle(ctx, img, isLoaded, 0, 0, coverR, colors);
+
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = r * 0.045;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.034, 0, TAU);
+  ctx.arc(0, 0, coverR + r * 0.012, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = '#fef3c7';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR + r * 0.042, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR - r * 0.018, 0, TAU);
   ctx.stroke();
 
-  // Fulguración de superficie
-  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-  ctx.lineWidth = r * 0.018;
+  // Reflejos de cristal
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = r * 0.03;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0, coreR - r * 0.045, Math.PI * 1.08, Math.PI * 1.4);
+  ctx.moveTo(-r * 0.58, -r * 0.68);
+  ctx.quadraticCurveTo(-r * 0.65, -r * 0.48, -r * 0.45, -r * 0.3);
   ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.56, r * 0.6);
+  ctx.quadraticCurveTo(-r * 0.6, r * 0.74, -r * 0.36, r * 0.82);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = r * 0.018;
+  ctx.beginPath();
+  ctx.moveTo(r * 0.5, -r * 0.78);
+  ctx.quadraticCurveTo(r * 0.64, -r * 0.55, r * 0.4, -r * 0.3);
+  ctx.stroke();
+
+  // Tapas de madera y latón
+  const plateGrad = ctx.createLinearGradient(-r * 0.7, 0, r * 0.7, 0);
+  plateGrad.addColorStop(0, '#3b1d0b');
+  plateGrad.addColorStop(0.25, '#92400e');
+  plateGrad.addColorStop(0.5, '#fbbf24');
+  plateGrad.addColorStop(0.75, '#92400e');
+  plateGrad.addColorStop(1, '#3b1d0b');
+
+  roundRectPath(ctx, -r * 0.7, topY - r * 0.05, r * 1.4, r * 0.13, r * 0.04);
+  ctx.fillStyle = plateGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(254, 243, 199, 0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  roundRectPath(ctx, -r * 0.7, botY - r * 0.08, r * 1.4, r * 0.13, r * 0.04);
+  ctx.fillStyle = plateGrad;
+  ctx.fill();
+  ctx.stroke();
+
+  // Columnas laterales
+  [-1, 1].forEach(side => {
+    const colGrad = ctx.createLinearGradient(side * r * 0.7, 0, side * r * 0.84, 0);
+    colGrad.addColorStop(0, '#78350f');
+    colGrad.addColorStop(0.5, '#fcd34d');
+    colGrad.addColorStop(1, '#78350f');
+    ctx.fillStyle = colGrad;
+    roundRectPath(ctx, side * r * 0.74 - r * 0.04, topY, r * 0.08, botY - topY, r * 0.035);
+    ctx.fill();
+  });
+
+  // Bulones dorados
+  [-1, 1].forEach(side => {
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(side * r * 0.6, topY + r * 0.015, r * 0.032, 0, TAU);
+    ctx.arc(side * r * 0.6, botY - r * 0.015, r * 0.032, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  });
 
   ctx.restore();
 };
 
-/* 61. REJILLA LÁSER — Cámara de seguridad con haces láser entrecruzados y la carátula como tesoro central. */
-export const renderCoverLaserGrid: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+// ============================================================================
+// 61. CÁMARA ANTIGUA (cámara réflex de cuero con la carátula en el objetivo)
+// ============================================================================
+export const renderCoverVintageCamera: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
   ctx.save();
   ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.5) + vol * 0.25;
-  const red = '#fb7185';
-  const cyan = '#22d3ee';
+  ctx.rotate(Math.sin(step * 0.75) * 0.045);
 
-  const bg = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#1b1233');
-  bg.addColorStop(0.55, '#090d1c');
-  bg.addColorStop(1, '#010208');
-  ctx.fillStyle = bg;
+  glowCircle(ctx, 0, 0, r * 1.12, '#fbbf24', 0.3);
+
+  // Correa
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = r * 0.055;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.moveTo(-r * 0.82, -r * 0.25);
+  ctx.quadraticCurveTo(-r * 1.0, r * 0.25, -r * 0.78, r * 0.5);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.83, -r * 0.2);
+  ctx.quadraticCurveTo(-r * 0.96, r * 0.24, -r * 0.77, r * 0.46);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cuerpo principal
+  const bodyW = r * 1.82;
+  const bodyH = r * 1.18;
+  const bodyY = -bodyH / 2 + r * 0.08;
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  roundRectPath(ctx, -bodyW / 2, bodyY, bodyW, bodyH, r * 0.12);
+  const leather = ctx.createLinearGradient(0, bodyY, 0, bodyY + bodyH);
+  leather.addColorStop(0, '#44403c');
+  leather.addColorStop(0.45, '#292524');
+  leather.addColorStop(1, '#0c0a09');
+  ctx.fillStyle = leather;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+
+  // Textura de cuero
+  ctx.save();
+  roundRectPath(ctx, -bodyW / 2, bodyY, bodyW, bodyH, r * 0.12);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.045)';
+  for (let y = bodyY + 6; y < bodyY + bodyH; y += 9) {
+    for (let x = -bodyW / 2 + 5 + ((Math.floor((y - bodyY) / 9) % 2) * 4); x < bodyW / 2; x += 9) {
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.011, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Parte superior metálica
+  roundRectPath(ctx, -bodyW / 2 - r * 0.03, bodyY - r * 0.085, bodyW + r * 0.06, r * 0.15, r * 0.055);
+  const topGrad = ctx.createLinearGradient(0, bodyY - r * 0.085, 0, bodyY + r * 0.07);
+  topGrad.addColorStop(0, '#e7e5e4');
+  topGrad.addColorStop(0.5, '#a8a29e');
+  topGrad.addColorStop(1, '#57534e');
+  ctx.fillStyle = topGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Visor superior
+  roundRectPath(ctx, -r * 0.26, bodyY - r * 0.25, r * 0.52, r * 0.24, r * 0.06);
+  const prism = ctx.createLinearGradient(-r * 0.26, bodyY - r * 0.25, r * 0.26, bodyY);
+  prism.addColorStop(0, '#f5f5f4');
+  prism.addColorStop(0.5, '#78716c');
+  prism.addColorStop(1, '#292524');
+  ctx.fillStyle = prism;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.stroke();
+
+  // Dial de velocidades (izquierda)
+  ctx.fillStyle = '#d6d3d1';
+  ctx.beginPath();
+  ctx.arc(-r * 0.5, bodyY - r * 0.12, r * 0.12, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = '#57534e';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(-r * 0.5, bodyY - r * 0.12);
+  ctx.rotate(step * 0.2);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    ctx.strokeStyle = '#292524';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.085, Math.sin(a) * r * 0.085);
+    ctx.lineTo(Math.cos(a) * r * 0.11, Math.sin(a) * r * 0.11);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Disparador (derecha)
+  ctx.fillStyle = '#d6d3d1';
+  roundRectPath(ctx, r * 0.42, bodyY - r * 0.19, r * 0.18, r * 0.11, r * 0.035);
+  ctx.fill();
+  ctx.strokeStyle = '#57534e';
+  ctx.stroke();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(r * 0.58, bodyY - r * 0.135, r * 0.035, 0, TAU);
   ctx.fill();
 
-  // Cuadrícula tenue de fondo
+  // Visor telémetro
+  roundRectPath(ctx, r * 0.2, bodyY + r * 0.1, r * 0.42, r * 0.22, r * 0.035);
+  ctx.fillStyle = '#09090b';
+  ctx.fill();
+  ctx.strokeStyle = '#a8a29e';
+  ctx.lineWidth = r * 0.03;
+  ctx.stroke();
+  const vf = ctx.createLinearGradient(r * 0.2, bodyY + r * 0.1, r * 0.62, bodyY + r * 0.32);
+  vf.addColorStop(0, 'rgba(125, 211, 252, 0.65)');
+  vf.addColorStop(0.5, 'rgba(30, 58, 138, 0.35)');
+  vf.addColorStop(1, 'rgba(255,255,255,0.2)');
+  roundRectPath(ctx, r * 0.235, bodyY + r * 0.13, r * 0.35, r * 0.16, r * 0.025);
+  ctx.fillStyle = vf;
+  ctx.fill();
+
+  // Placa de marca
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = `800 ${Math.round(r * 0.058)}px Georgia, serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SERCH·CA', -r * 0.84, bodyY + r * 0.24);
+
+  // Objetivo principal
+  const lensX = 0;
+  const lensY = bodyY + bodyH * 0.56;
+  const outerLens = r * 0.6;
+  const lensGrad = ctx.createLinearGradient(lensX - outerLens, lensY - outerLens, lensX + outerLens, lensY + outerLens);
+  lensGrad.addColorStop(0, '#f5f5f4');
+  lensGrad.addColorStop(0.25, '#78716c');
+  lensGrad.addColorStop(0.5, '#e7e5e4');
+  lensGrad.addColorStop(0.75, '#44403c');
+  lensGrad.addColorStop(1, '#d6d3d1');
+  ctx.fillStyle = lensGrad;
+  ctx.beginPath();
+  ctx.arc(lensX, lensY, outerLens, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Anillo de enfoque con estrías giratorias
+  ctx.save();
+  ctx.translate(lensX, lensY);
+  ctx.rotate(step * 0.45);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * TAU;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = r * 0.018;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * outerLens * 0.86, Math.sin(a) * outerLens * 0.86);
+    ctx.lineTo(Math.cos(a) * outerLens * 0.97, Math.sin(a) * outerLens * 0.97);
+    ctx.stroke();
+  }
+  // Marcas de distancia
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    ctx.fillStyle = i % 2 === 0 ? '#fbbf24' : '#f8fafc';
+    ctx.font = `700 ${Math.round(r * 0.055)}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String((i + 1) * 2), Math.cos(a) * outerLens * 0.78, Math.sin(a) * outerLens * 0.78);
+  }
+  ctx.restore();
+
+  // Cristal del objetivo con la carátula
+  const glassR = r * 0.44;
+  ctx.fillStyle = '#020617';
+  ctx.beginPath();
+  ctx.arc(lensX, lensY, glassR + r * 0.025, 0, TAU);
+  ctx.fill();
+  drawCoverCircle(ctx, img, isLoaded, lensX, lensY, glassR, colors);
+  // Tinte óptico
   ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, TAU);
+  ctx.arc(lensX, lensY, glassR, 0, TAU);
   ctx.clip();
-  ctx.strokeStyle = 'rgba(148,163,184,0.12)';
-  ctx.lineWidth = r * 0.007;
-  for (let i = -4; i <= 4; i++) {
-    const d = i * r * 0.24;
-    ctx.beginPath();
-    ctx.moveTo(d, -r);
-    ctx.lineTo(d, r);
-    ctx.moveTo(-r, d);
-    ctx.lineTo(r, d);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.12, red, 0.2 + 0.08 * pulse);
-  ctx.restore();
-
-  const coreR = r * (0.35 + 0.011 * Math.sin(step * 3.5) + vol * 0.012);
-
-  // Haces láser entrecruzados (detrás de la carátula)
-  ctx.save();
+  const tint = ctx.createRadialGradient(lensX - glassR * 0.35, lensY - glassR * 0.35, glassR * 0.1, lensX, lensY, glassR);
+  tint.addColorStop(0, 'rgba(186, 230, 253, 0.32)');
+  tint.addColorStop(0.45, 'rgba(0,0,0,0)');
+  tint.addColorStop(1, 'rgba(2, 6, 23, 0.55)');
+  ctx.fillStyle = tint;
+  ctx.fillRect(lensX - glassR, lensY - glassR, glassR * 2, glassR * 2);
+  // Destello especular
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = r * 0.028;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, TAU);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'lighter';
-
-  // Capa roja: haces verticales en rotación
-  ctx.save();
-  ctx.rotate(step * 0.24);
-  for (let j = -5; j <= 5; j++) {
-    const x = j * r * 0.155 + Math.sin(step * 2.2 + j) * r * 0.022;
-    const flick = 0.45 + 0.4 * Math.abs(Math.sin(step * 3 + j * 1.3));
-    ctx.strokeStyle = withAlpha(red, flick);
-    ctx.lineWidth = r * 0.012;
-    ctx.shadowColor = red;
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.moveTo(x, -r * 1.15);
-    ctx.lineTo(x, r * 1.15);
-    ctx.stroke();
-  }
-  ctx.shadowBlur = 0;
+  ctx.arc(lensX, lensY, glassR * 0.8, Math.PI * 1.08, Math.PI * 1.4);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(lensX + glassR * 0.34, lensY + glassR * 0.34, r * 0.055, r * 0.032, -0.6, 0, TAU);
+  ctx.fill();
   ctx.restore();
 
-  // Capa cian: haces horizontales en rotación opuesta
-  ctx.save();
-  ctx.rotate(-step * 0.18 + 0.35);
-  for (let j = -5; j <= 5; j++) {
-    const y = j * r * 0.165 + Math.cos(step * 2 + j) * r * 0.022;
-    const flick = 0.45 + 0.4 * Math.abs(Math.cos(step * 2.7 + j * 1.1));
-    ctx.strokeStyle = withAlpha(cyan, flick);
-    ctx.lineWidth = r * 0.012;
-    ctx.shadowColor = cyan;
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.moveTo(-r * 1.15, y);
-    ctx.lineTo(r * 1.15, y);
-    ctx.stroke();
-  }
-  ctx.shadowBlur = 0;
-  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = r * 0.026;
+  ctx.beginPath();
+  ctx.arc(lensX, lensY, glassR, 0, TAU);
+  ctx.stroke();
 
-  // Haces diagonales tenues
-  for (let k = 0; k < 2; k++) {
-    const a = step * (k === 0 ? 0.35 : -0.28) + k * 1.2;
+  // Flash
+  const flash = Math.pow(Math.max(0, Math.sin(step * 1.4)), 8);
+  if (flash > 0.05) {
     ctx.save();
-    ctx.rotate(a);
-    for (let j = -2; j <= 2; j++) {
-      const x = j * r * 0.42;
-      ctx.strokeStyle = withAlpha(k === 0 ? red : cyan, 0.22);
-      ctx.lineWidth = r * 0.02;
-      ctx.beginPath();
-      ctx.moveTo(x, -r * 1.1);
-      ctx.lineTo(x, r * 1.1);
-      ctx.stroke();
+    ctx.globalCompositeOperation = 'lighter';
+    glowCircle(ctx, r * 0.62, bodyY - r * 0.22, r * 0.38, '#ffffff', 0.9 * flash);
+    drawStar(ctx, r * 0.62, bodyY - r * 0.22, r * 0.26 * flash, 'rgba(255,255,255,0.95)', 4, 0.18, 0.3);
+    ctx.restore();
+  }
+
+  ctx.restore();
+};
+
+// ============================================================================
+// 62. TIRA DE PELÍCULA 35 MM (aro de fotogramas con la carátula y perforaciones)
+// ============================================================================
+export const renderCoverFilmProjector: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  glowCircle(ctx, 0, 0, r * 1.14, '#fbbf24', 0.32);
+
+  // Aro de película girando
+  ctx.save();
+  ctx.rotate(step * 0.28);
+
+  const outer = r * 1.0;
+  const inner = r * 0.77;
+  ctx.strokeStyle = '#111114';
+  ctx.lineWidth = outer - inner;
+  ctx.beginPath();
+  ctx.arc(0, 0, (outer + inner) / 2, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, outer, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, inner, 0, TAU);
+  ctx.stroke();
+
+  // Perforaciones de arrastre (dos filas)
+  const holes = 34;
+  [outer - r * 0.055, inner + r * 0.055].forEach(rad => {
+    for (let i = 0; i < holes; i++) {
+      const a = (i / holes) * TAU;
+      ctx.save();
+      ctx.rotate(a);
+      const hx = rad;
+      const hy = 0;
+      const hw = r * 0.065;
+      const hh = r * 0.052;
+      roundRectPath(ctx, hx - hw / 2, hy - hh / 2, hw, hh, r * 0.014);
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.88)';
+      ctx.fill();
+      ctx.restore();
     }
+  });
+
+  // Fotogramas con la carátula
+  const frames = 8;
+  const frameR = (outer + inner) / 2;
+  const frameSize = r * 0.2;
+  for (let i = 0; i < frames; i++) {
+    const a = (i / frames) * TAU;
+    ctx.save();
+    ctx.translate(Math.cos(a) * frameR, Math.sin(a) * frameR);
+    ctx.rotate(a + Math.PI / 2);
+    // Marco del fotograma
+    roundRectPath(ctx, -frameSize / 2 - r * 0.012, -frameSize / 2 - r * 0.012, frameSize + r * 0.024, frameSize + r * 0.024, r * 0.018);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    drawCoverRect(ctx, img, isLoaded, -frameSize / 2, -frameSize / 2, frameSize, frameSize, colors, r * 0.01);
+    // Tinte de película
+    const fg = ctx.createLinearGradient(-frameSize / 2, -frameSize / 2, frameSize / 2, frameSize / 2);
+    fg.addColorStop(0, 'rgba(254, 243, 199, 0.18)');
+    fg.addColorStop(0.5, 'rgba(0,0,0,0)');
+    fg.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(-frameSize / 2, -frameSize / 2, frameSize, frameSize);
     ctx.restore();
   }
   ctx.restore();
 
-  // Nodos / chispas en los cruces
+  // Interior oscuro de la tira
+  const bg = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, inner);
+  bg.addColorStop(0, 'rgba(30, 27, 75, 0.9)');
+  bg.addColorStop(1, 'rgba(3, 7, 18, 0.96)');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(0, 0, inner, 0, TAU);
+  ctx.fill();
+
+  // Haz de luz del proyector
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 18; i++) {
-    const a = prand(i + 4) * TAU + step * 0.1;
-    const d = r * (coreR / r + 0.1 + 0.48 * prand(i + 30));
-    const tw = Math.pow(0.5 + 0.5 * Math.sin(step * 4 + i * 1.9), 2);
-    const col = i % 2 ? red : cyan;
-    glowCircle(ctx, Math.cos(a) * d, Math.sin(a) * d, r * 0.07, col, 0.8 * tw);
-    ctx.fillStyle = `rgba(255,255,255,${0.85 * tw})`;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * d, Math.sin(a) * d, r * 0.016, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Carátula central
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.65, '#f0abfc', 0.32 + 0.14 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-
-  // Aro de contención segmentado
-  ctx.save();
-  ctx.rotate(step * 0.35);
-  for (let i = 0; i < 8; i++) {
-    const a = (i * TAU) / 8;
-    ctx.strokeStyle = withAlpha(i % 2 ? red : cyan, 0.85);
-    ctx.lineWidth = r * 0.02;
-    ctx.beginPath();
-    ctx.arc(0, 0, coreR + r * 0.035, a, a + 0.62);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Borde luminoso de la carátula
-  ctx.strokeStyle = '#fdf4ff';
-  ctx.lineWidth = r * 0.026;
-  ctx.shadowColor = '#f0abfc';
-  ctx.shadowBlur = 18 + 10 * pulse;
+  const beam = ctx.createLinearGradient(-r, -r * 0.4, 0, 0);
+  beam.addColorStop(0, 'rgba(254, 243, 199, 0.35)');
+  beam.addColorStop(1, 'rgba(254, 243, 199, 0)');
+  ctx.fillStyle = beam;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
+  ctx.moveTo(-inner, -r * 0.62);
+  ctx.lineTo(-r * 0.1, -r * 0.35);
+  ctx.lineTo(-r * 0.1, r * 0.35);
+  ctx.lineTo(-inner, r * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Cuenta regresiva de líder de película
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-inner, 0);
+  ctx.lineTo(inner, 0);
+  ctx.moveTo(0, -inner);
+  ctx.lineTo(0, inner);
   ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  // Dos haces finos frontales para sensación de profundidad
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, TAU);
-  ctx.clip();
-  ctx.rotate(step * 0.24);
-  const xFront = Math.sin(step * 1.5) * r * 0.28;
-  ctx.strokeStyle = withAlpha(red, 0.3);
-  ctx.lineWidth = r * 0.008;
-  ctx.beginPath();
-  ctx.moveTo(xFront, -r);
-  ctx.lineTo(xFront, r);
+  ctx.arc(0, 0, inner * 0.82, 0, TAU);
   ctx.stroke();
-  ctx.rotate(-step * 0.42 - 0.35);
-  const yFront = Math.cos(step * 1.7) * r * 0.28;
-  ctx.strokeStyle = withAlpha(cyan, 0.3);
-  ctx.beginPath();
-  ctx.moveTo(-r, yFront);
-  ctx.lineTo(r, yFront);
-  ctx.stroke();
-  ctx.restore();
 
-  // Aro exterior
-  ctx.strokeStyle = withAlpha('#fda4af', 0.5);
+  // Carátula central como fotograma principal
+  const coverR = r * 0.55;
+  glowCircle(ctx, 0, 0, coverR * 1.5, '#fde68a', 0.35 + vol * 0.15);
+  drawCoverCircle(ctx, img, isLoaded, 0, 0, coverR, colors);
+
+  // Marco de fotograma con esquinas redondeadas
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = r * 0.04;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
   ctx.lineWidth = r * 0.018;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, TAU);
+  ctx.arc(0, 0, coverR + r * 0.04, 0, TAU);
   ctx.stroke();
+
+  // Texto 35 mm entre la carátula y el borde interior de la tira
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.88)';
+  ctx.font = `700 ${Math.round(r * 0.062)}px monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('35 mm', 0, r * 0.675);
+
+  // Destellos
+  drawStar(ctx, r * 0.38, -r * 0.38, r * 0.085, '#ffffff', 4, 0.22, step * 0.3);
+  drawStar(ctx, -r * 0.5, -r * 0.44, r * 0.05, '#fde68a', 4, 0.25, -step * 0.4);
 
   ctx.restore();
 };
 
-/* 62. MOTOR DE IONES — Propulsor azul con álabes giratorios, anillos iónicos y estela de plasma. */
-export const renderCoverIonEngine: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+// ============================================================================
+// 63. PLATO DE PORCELANA (vajilla fina con guardas de cobalto y oro, carátula al centro)
+// ============================================================================
+export const renderCoverPorcelainPlate: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
   ctx.save();
   ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.7) + vol * 0.35;
-  const ion = '#38bdf8';
-  const ionLight = '#bae6fd';
 
-  const bg = ctx.createRadialGradient(0, -r * 0.1, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#0b2545');
-  bg.addColorStop(0.55, '#061224');
-  bg.addColorStop(1, '#01040c');
-  ctx.fillStyle = bg;
+  // Mantel de terciopelo
+  glowCircle(ctx, 0, 0, r * 1.15, '#60a5fa', 0.28);
+
+  // Sombra del plato
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.arc(r * 0.03, r * 0.055, r * 0.985, 0, TAU);
   ctx.fill();
 
-  // Estela de iones (cono inferior)
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
+  // Base de porcelana con borde festoneado
+  const petals = 24;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.965, 0, TAU);
-  ctx.clip();
-  const plume = ctx.createLinearGradient(0, r * 0.18, 0, r * 1.02);
-  plume.addColorStop(0, 'rgba(224,242,254,0.8)');
-  plume.addColorStop(0.25, withAlpha(ion, 0.65));
-  plume.addColorStop(0.65, withAlpha('#6366f1', 0.32));
-  plume.addColorStop(1, 'rgba(99,102,241,0)');
-  ctx.fillStyle = plume;
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.22, r * 0.16);
-  ctx.lineTo(r * 0.22, r * 0.16);
-  ctx.lineTo(r * 0.58, r * 1.02);
-  ctx.lineTo(-r * 0.58, r * 1.02);
+  for (let i = 0; i <= 240; i++) {
+    const a = (i / 240) * TAU;
+    const rr = r * (0.975 + 0.018 * Math.cos(a * petals));
+    const px = Math.cos(a) * rr;
+    const py = Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
   ctx.closePath();
+  const plate = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
+  plate.addColorStop(0, '#ffffff');
+  plate.addColorStop(0.5, '#f8fafc');
+  plate.addColorStop(0.82, '#e2e8f0');
+  plate.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = plate;
   ctx.fill();
-
-  // Núcleo blanco de la estela
-  const corePlume = ctx.createLinearGradient(0, r * 0.2, 0, r * 0.92);
-  corePlume.addColorStop(0, 'rgba(255,255,255,0.85)');
-  corePlume.addColorStop(0.4, withAlpha(ionLight, 0.5));
-  corePlume.addColorStop(1, withAlpha(ion, 0));
-  ctx.fillStyle = corePlume;
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.1, r * 0.2);
-  ctx.lineTo(r * 0.1, r * 0.2);
-  ctx.lineTo(r * 0.22, r * 0.95);
-  ctx.lineTo(-r * 0.22, r * 0.95);
-  ctx.closePath();
-  ctx.fill();
-
-  // Partículas expulsadas hacia abajo
-  for (let i = 0; i < 36; i++) {
-    const p = (step * (0.55 + 0.35 * prand(i + 40)) + prand(i + 7)) % 1;
-    const spread = r * (0.06 + p * 0.46) * (0.4 + 0.6 * prand(i + 20));
-    const px = (prand(i + 50) - 0.5) * 2 * spread + Math.sin(step * 2 + i) * r * 0.02;
-    const py = r * (0.2 + p * 0.8);
-    const a = (1 - p) * (0.45 + 0.45 * prand(i + 80));
-    ctx.strokeStyle = withAlpha(i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? ion : '#818cf8', a);
-    ctx.lineWidth = r * (0.008 + 0.012 * prand(i + 90));
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px * 0.97, py - r * 0.04);
-    ctx.stroke();
-  }
-
-  // Anillos iónicos pulsantes
-  for (let k = 0; k < 4; k++) {
-    const p = (step * 0.5 + k / 4) % 1;
-    const yy = r * (0.28 + p * 0.68);
-    const rx = r * (0.24 + p * 0.34);
-    const alpha = (1 - p) * 0.8;
-    ctx.strokeStyle = withAlpha(k % 2 ? '#ffffff' : ionLight, alpha);
-    ctx.lineWidth = r * 0.024 * (1 - p) + 1;
-    ctx.shadowColor = ion;
-    ctx.shadowBlur = 14;
-    ctx.beginPath();
-    ctx.ellipse(0, yy, rx, rx * 0.26, 0, 0, TAU);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-  ctx.restore();
-
-  // Núcleo del motor: carátula
-  const coreR = r * (0.36 + 0.011 * Math.sin(step * 3.7) + vol * 0.012);
-
-  // Álabe del ventilador giratorio alrededor de la carátula
-  ctx.save();
-  ctx.rotate(step * 1.6);
-  const blades = 18;
-  for (let i = 0; i < blades; i++) {
-    const a = (i * TAU) / blades;
-    const g = ctx.createLinearGradient(Math.cos(a) * coreR, Math.sin(a) * coreR, Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
-    g.addColorStop(0, '#1e293b');
-    g.addColorStop(0.5, i % 2 ? '#475569' : '#64748b');
-    g.addColorStop(1, '#0f172a');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * (coreR + r * 0.02), Math.sin(a) * (coreR + r * 0.02));
-    ctx.lineTo(Math.cos(a + 0.13) * r * 0.58, Math.sin(a + 0.13) * r * 0.58);
-    ctx.lineTo(Math.cos(a + 0.22) * r * 0.58, Math.sin(a + 0.22) * r * 0.58);
-    ctx.lineTo(Math.cos(a + 0.1) * (coreR + r * 0.02), Math.sin(a + 0.1) * (coreR + r * 0.02));
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(ionLight, 0.28);
-    ctx.lineWidth = r * 0.008;
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Anillo exterior de la tobera
-  const nozzle = ctx.createRadialGradient(-r * 0.12, -r * 0.15, r * 0.1, 0, 0, r * 0.72);
-  nozzle.addColorStop(0, '#475569');
-  nozzle.addColorStop(0.55, '#1e293b');
-  nozzle.addColorStop(1, '#020617');
-  ctx.fillStyle = nozzle;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.69, 0, TAU);
-  ctx.arc(0, 0, r * 0.57, 0, TAU, true);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(148,163,184,0.6)';
-  ctx.lineWidth = r * 0.014;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.69, 0, TAU);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.57, 0, TAU);
-  ctx.stroke();
-  // Luces de la tobera
-  ctx.save();
-  ctx.rotate(-step * 0.8);
-  for (let i = 0; i < 12; i++) {
-    const a = (i * TAU) / 12;
-    ctx.fillStyle = withAlpha(i % 2 ? ion : '#f472b6', 0.55 + 0.45 * Math.abs(Math.sin(step * 3 + i)));
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * r * 0.63, Math.sin(a) * r * 0.63, r * 0.022, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Glow del núcleo
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.55, ion, 0.32 + 0.16 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-
-  // Borde de la cámara de iones
-  ctx.strokeStyle = '#e0f2fe';
+  ctx.strokeStyle = '#d4a017';
   ctx.lineWidth = r * 0.028;
-  ctx.shadowColor = ion;
-  ctx.shadowBlur = 18 + 12 * pulse;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
   ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha(ion, 0.9);
+
+  // Filete dorado interior
+  ctx.strokeStyle = '#c28b0c';
   ctx.lineWidth = r * 0.016;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.032, 0, TAU);
+  ctx.arc(0, 0, r * 0.9, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.88, 0, TAU);
   ctx.stroke();
 
-  // Anillos iónicos delanteros (mitad inferior sobre la carátula)
+  // Guarda de cobalto giratoria
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.965, 0, TAU);
-  ctx.clip();
-  for (let k = 0; k < 3; k++) {
-    const p = (step * 0.5 + k / 3) % 1;
-    const yy = r * (0.2 + p * 0.72);
-    const rx = r * (0.2 + p * 0.36);
-    ctx.strokeStyle = withAlpha('#ffffff', (1 - p) * 0.55);
-    ctx.lineWidth = r * 0.02 * (1 - p) + 1;
-    ctx.beginPath();
-    ctx.ellipse(0, yy, rx, rx * 0.25, 0, 0, Math.PI);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Arco superior de entrada
-  ctx.strokeStyle = withAlpha(ionLight, 0.5);
-  ctx.lineWidth = r * 0.018;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.89, Math.PI * 1.15, Math.PI * 1.85);
-  ctx.stroke();
-
-  ctx.restore();
-};
-
-/* 63. TOKAMAK DE FUSIÓN — Toroide de plasma incandescente con bobinas magnéticas y la carátula en el eje. */
-export const renderCoverFusionTokamak: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
-  ctx.save();
-  ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.2) + vol * 0.3;
-
-  const bg = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#1b1340');
-  bg.addColorStop(0.55, '#080b20');
-  bg.addColorStop(1, '#010108');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
-  ctx.fill();
-
-  // Estrellas tenues
-  for (let i = 0; i < 30; i++) {
-    const a = prand(i + 3) * TAU;
-    const d = Math.sqrt(prand(i + 40)) * r * 0.9;
-    ctx.fillStyle = `rgba(224,231,255,${0.2 + 0.35 * Math.abs(Math.sin(step * 1.6 + i))})`;
-    ctx.fillRect(Math.cos(a) * d, Math.sin(a) * d, r * 0.011, r * 0.011);
-  }
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.16, '#f472b6', 0.24 + 0.1 * pulse);
-  glowCircle(ctx, 0, 0, r * 0.95, '#22d3ee', 0.16);
-  ctx.restore();
-
-  const torusRot = -0.22;
-  const rx = r * 0.91;
-  const ry = r * 0.47;
-
-  ctx.save();
-  ctx.rotate(torusRot);
-
-  // Cámara oscura del toroide
-  ctx.strokeStyle = '#16213b';
-  ctx.lineWidth = r * 0.23;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(148,163,184,0.4)';
-  ctx.lineWidth = r * 0.018;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx + r * 0.11, ry + r * 0.11, 0, 0, TAU);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx - r * 0.11, ry - r * 0.11, 0, 0, TAU);
-  ctx.stroke();
-
-  // Plasma del toroide
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const plasma = ctx.createLinearGradient(-rx, 0, rx, 0);
-  plasma.addColorStop(0, '#22d3ee');
-  plasma.addColorStop(0.3, '#e0f2fe');
-  plasma.addColorStop(0.55, '#f0abfc');
-  plasma.addColorStop(0.8, '#fbbf24');
-  plasma.addColorStop(1, '#fb7185');
-  ctx.strokeStyle = plasma;
-  ctx.lineWidth = r * (0.14 + 0.018 * pulse);
-  ctx.shadowColor = '#f472b6';
-  ctx.shadowBlur = 20 + 10 * pulse;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.lineWidth = r * 0.036;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
-  ctx.stroke();
-
-  // Bobinas de campo toroidal
-  const coils = 18;
-  for (let i = 0; i < coils; i++) {
-    const phi = (i / coils) * TAU + step * 0.22;
-    const cxp = Math.cos(phi) * rx;
-    const cyp = Math.sin(phi) * ry;
-    const radialAngle = Math.atan2(cyp, cxp);
+  ctx.rotate(step * 0.12);
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.fillStyle = '#1e40af';
+  const motifs = 28;
+  for (let i = 0; i < motifs; i++) {
+    const a = (i / motifs) * TAU;
     ctx.save();
-    ctx.translate(cxp, cyp);
-    ctx.rotate(radialAngle);
-    ctx.strokeStyle = 'rgba(203,213,225,0.72)';
-    ctx.lineWidth = r * 0.02;
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 4;
+    ctx.rotate(a);
+    const rad = r * 0.81;
+    // Hoja / pétalo de cobalto
     ctx.beginPath();
-    ctx.ellipse(0, 0, r * 0.15, r * 0.06, 0, 0, TAU);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.restore();
-  }
-
-  // Partículas de plasma circulando por el toroide
-  for (let i = 0; i < 30; i++) {
-    const phi = step * 1.6 + (i / 30) * TAU;
-    const px = Math.cos(phi) * rx;
-    const py = Math.sin(phi) * ry;
-    const col = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#67e8f9' : '#f0abfc';
-    const tw = 0.5 + 0.5 * Math.abs(Math.sin(step * 3 + i * 1.3));
-    glowCircle(ctx, px, py, r * 0.07, col, 0.8 * tw);
-    ctx.fillStyle = `rgba(255,255,255,${0.85 * tw})`;
-    ctx.beginPath();
-    ctx.arc(px, py, r * 0.02, 0, TAU);
+    ctx.moveTo(rad - r * 0.075, 0);
+    ctx.bezierCurveTo(rad - r * 0.035, -r * 0.06, rad + r * 0.035, -r * 0.06, rad + r * 0.075, 0);
+    ctx.bezierCurveTo(rad + r * 0.035, r * 0.06, rad - r * 0.035, r * 0.06, rad - r * 0.075, 0);
+    ctx.fillStyle = i % 2 === 0 ? '#1d4ed8' : '#3b82f6';
     ctx.fill();
-  }
-
-  // Fogonazos de fusión en los extremos del toroide
-  for (let s = 0; s < 2; s++) {
-    const phi = s * Math.PI + 0.2 * Math.sin(step * 0.7 + s);
-    const fx = Math.cos(phi) * rx;
-    const fy = Math.sin(phi) * ry;
-    const fl = Math.pow(0.5 + 0.5 * Math.sin(step * 3.4 + s * 2.1), 3);
-    glowCircle(ctx, fx, fy, r * 0.28, '#fef3c7', 0.35 + 0.55 * fl + vol * 0.15);
-    ctx.fillStyle = `rgba(255,255,255,${0.5 + 0.5 * fl})`;
+    // Punto dorado entre hojas
+    ctx.fillStyle = '#d4a017';
     ctx.beginPath();
-    ctx.arc(fx, fy, r * 0.035, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-  ctx.restore();
-
-  // Centro del toroide: carátula
-  const coreR = r * (0.33 + 0.011 * Math.sin(step * 3.2) + vol * 0.012);
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.65, '#67e8f9', 0.32 + 0.14 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-
-  // Bobina central (solenoide)
-  ctx.save();
-  ctx.rotate(-step * 0.3);
-  ctx.strokeStyle = withAlpha('#bae6fd', 0.65);
-  ctx.lineWidth = r * 0.018;
-  ctx.setLineDash([r * 0.045, r * 0.05]);
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.035, 0, TAU);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = r * 0.028;
-  ctx.shadowColor = '#22d3ee';
-  ctx.shadowBlur = 18 + 12 * pulse;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha('#f0abfc', 0.9);
-  ctx.lineWidth = r * 0.014;
-  ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.018, 0, TAU);
-  ctx.stroke();
-
-  ctx.restore();
-};
-
-/* 64. MANDALA CYBER — Mandala de circuitos neón con pétalos, nodos y geometría octogonal alrededor de la carátula. */
-export const renderCoverCyberMandala: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
-  ctx.save();
-  ctx.translate(cx, cy);
-  const pulse = 0.5 + 0.5 * Math.sin(step * 3.1) + vol * 0.25;
-  const c1 = colors.primary || '#22d3ee';
-  const c2 = colors.secondary || '#a855f7';
-  const c3 = colors.accent || '#f472b6';
-
-  const bg = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-  bg.addColorStop(0, '#1c1040');
-  bg.addColorStop(0.55, '#0a0a24');
-  bg.addColorStop(1, '#01010a');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.985, 0, TAU);
-  ctx.fill();
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, r * 1.14, c2, 0.26 + 0.1 * pulse);
-  ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.965, 0, TAU);
-  ctx.clip();
-  ctx.globalCompositeOperation = 'lighter';
-
-  // Pétalos exteriores con circuitos (8)
-  ctx.save();
-  ctx.rotate(step * 0.14);
-  for (let i = 0; i < 8; i++) {
-    ctx.save();
-    ctx.rotate((i * TAU) / 8 + (i % 2) * 0.16);
-    const col = i % 3 === 0 ? c1 : i % 3 === 1 ? c3 : c2;
-    const breathe = 1 + 0.04 * Math.sin(step * 2.2 + i * 1.3) + vol * 0.03;
-    ctx.scale(breathe, breathe);
-    // Pétalo romboidal
-    ctx.fillStyle = withAlpha(col, 0.1 + 0.05 * pulse);
-    ctx.strokeStyle = withAlpha(col, 0.82);
-    ctx.lineWidth = r * 0.016;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.moveTo(r * 0.45, 0);
-    ctx.lineTo(r * 0.66, -r * 0.17);
-    ctx.lineTo(r * 0.95, 0);
-    ctx.lineTo(r * 0.66, r * 0.17);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    // Nervio central
-    ctx.strokeStyle = withAlpha('#ffffff', 0.45);
-    ctx.lineWidth = r * 0.01;
-    ctx.beginPath();
-    ctx.moveTo(r * 0.48, 0);
-    ctx.lineTo(r * 0.84, 0);
-    ctx.stroke();
-    // Trazados de circuito laterales
-    ctx.strokeStyle = withAlpha(col, 0.7);
-    ctx.lineWidth = r * 0.012;
-    ctx.beginPath();
-    ctx.moveTo(r * 0.56, -r * 0.075);
-    ctx.lineTo(r * 0.56, -r * 0.28);
-    ctx.lineTo(r * 0.72, -r * 0.28);
-    ctx.moveTo(r * 0.56, r * 0.075);
-    ctx.lineTo(r * 0.56, r * 0.28);
-    ctx.lineTo(r * 0.72, r * 0.28);
-    ctx.stroke();
-    const tw = 0.5 + 0.5 * Math.abs(Math.sin(step * 2.6 + i));
-    ctx.fillStyle = withAlpha('#ffffff', 0.85 * tw);
-    ctx.beginPath();
-    ctx.arc(r * 0.72, -r * 0.28, r * 0.022, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(r * 0.72, r * 0.28, r * 0.022, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = withAlpha(col, 0.95);
-    ctx.beginPath();
-    ctx.arc(r * 0.85, 0, r * 0.028, 0, TAU);
+    ctx.arc(rad, r * 0.055 * (i % 2 === 0 ? 1 : -1.6), r * 0.014, 0, TAU);
     ctx.fill();
     ctx.restore();
   }
   ctx.restore();
 
-  // Anillos concéntricos segmentados (contrarrotantes)
-  ctx.save();
-  ctx.rotate(-step * 0.24);
-  for (let k = 0; k < 2; k++) {
-    const rad = r * (k === 0 ? 0.73 : 0.82);
-    const col = k === 0 ? '#a5f3fc' : c3;
-    ctx.strokeStyle = withAlpha(col, 0.55);
-    ctx.lineWidth = r * 0.016;
-    for (let i = 0; i < 8; i++) {
-      const a = (i * TAU) / 8 + k * 0.25;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad, a, a + 0.5);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  // Pequeños triángulos orbitando
-  ctx.save();
-  ctx.rotate(step * 0.32);
-  for (let i = 0; i < 16; i++) {
-    const a = (i * TAU) / 16;
-    const rad = r * 0.9;
-    const tw = 0.35 + 0.65 * Math.abs(Math.sin(step * 2.5 + i * 1.4));
-    ctx.save();
-    ctx.translate(Math.cos(a) * rad, Math.sin(a) * rad);
-    ctx.rotate(a + Math.PI / 2 + step * 0.4);
-    ctx.fillStyle = withAlpha(i % 2 ? c1 : c3, 0.35 + 0.55 * tw);
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.045);
-    ctx.lineTo(r * 0.04, r * 0.03);
-    ctx.lineTo(-r * 0.04, r * 0.03);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.restore();
-
-  // Puntos de nodo en el anillo interior
-  ctx.save();
-  ctx.rotate(-step * 0.45);
-  for (let i = 0; i < 24; i++) {
-    const a = (i * TAU) / 24;
-    const rad = r * 0.54;
-    const col = i % 3 === 0 ? c1 : i % 3 === 1 ? c3 : c2;
-    const tw = 0.4 + 0.6 * Math.abs(Math.sin(step * 3 + i));
-    glowCircle(ctx, Math.cos(a) * rad, Math.sin(a) * rad, r * 0.05, col, 0.7 * tw);
-    ctx.fillStyle = withAlpha('#ffffff', 0.9 * tw);
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad, r * 0.014, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Aro exterior
-  ctx.strokeStyle = withAlpha(c1, 0.6);
-  ctx.lineWidth = r * 0.018;
-  ctx.setLineDash([r * 0.06, r * 0.04]);
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.955, 0, TAU);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  // Núcleo: carátula
-  const coreR = r * (0.335 + 0.011 * Math.sin(step * 3.1) + vol * 0.012);
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glowCircle(ctx, 0, 0, coreR * 1.65, c2, 0.34 + 0.14 * pulse);
-  ctx.restore();
-  drawCoverCircle(ctx, img, isLoaded, 0, 0, coreR, colors);
-
-  // Aro octogonal de circuito alrededor de la carátula
+  // Guarda fina contrarrotatoria
   ctx.save();
   ctx.rotate(-step * 0.2);
-  for (let i = 0; i < 8; i++) {
-    const a = i * (TAU / 8);
-    const col = i % 2 ? c1 : c3;
-    ctx.strokeStyle = withAlpha(col, 0.9);
-    ctx.lineWidth = r * 0.022;
+  ctx.strokeStyle = '#1e3a8a';
+  ctx.lineWidth = r * 0.022;
+  ctx.setLineDash([r * 0.06, r * 0.04, r * 0.018, r * 0.04]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.69, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Puntos dorados
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    ctx.fillStyle = '#c28b0c';
     ctx.beginPath();
-    ctx.arc(0, 0, coreR + r * 0.045, a, a + 0.58);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * (coreR + r * 0.045), Math.sin(a) * (coreR + r * 0.045), r * 0.022, 0, TAU);
+    ctx.arc(Math.cos(a) * r * 0.655, Math.sin(a) * r * 0.655, r * 0.018, 0, TAU);
     ctx.fill();
   }
   ctx.restore();
 
-  // Borde de la carátula
-  ctx.strokeStyle = '#f5f3ff';
-  ctx.lineWidth = r * 0.028;
-  ctx.shadowColor = c2;
-  ctx.shadowBlur = 18 + 12 * pulse;
+  // Parte honda con la carátula
+  const coverR = r * 0.54;
+  // Sombra interior
+  const wellShadow = ctx.createRadialGradient(0, 0, coverR * 0.9, 0, 0, coverR * 1.14);
+  wellShadow.addColorStop(0, 'rgba(15,23,42,0.3)');
+  wellShadow.addColorStop(1, 'rgba(15,23,42,0)');
+  ctx.fillStyle = wellShadow;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR, 0, TAU);
+  ctx.arc(0, 0, coverR * 1.16, 0, TAU);
+  ctx.fill();
+
+  glowCircle(ctx, 0, 0, coverR * 1.5, colors.primary, 0.28);
+  drawCoverCircle(ctx, img, isLoaded, 0, 0, coverR, colors);
+
+  // Marcos de la parte honda
+  ctx.strokeStyle = '#d4a017';
+  ctx.lineWidth = r * 0.032;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR + r * 0.012, 0, TAU);
   ctx.stroke();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = withAlpha(c1, 0.9);
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = r * 0.02;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR + r * 0.052, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR - r * 0.012, 0, TAU);
+  ctx.stroke();
+
+  // Brillo de esmalte sobre la carátula
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR, 0, TAU);
+  ctx.clip();
+  const glaze = ctx.createLinearGradient(-coverR, -coverR, coverR * 0.5, coverR * 0.6);
+  glaze.addColorStop(0, 'rgba(255,255,255,0.4)');
+  glaze.addColorStop(0.32, 'rgba(255,255,255,0.08)');
+  glaze.addColorStop(0.5, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glaze;
+  ctx.fillRect(-coverR, -coverR, coverR * 2, coverR * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = r * 0.03;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, coverR * 0.86, Math.PI * 1.08, Math.PI * 1.34);
+  ctx.stroke();
+  ctx.restore();
+
+  // Destellos de loza
+  const tw = 0.5 + 0.5 * Math.abs(Math.sin(step * 2));
+  drawStar(ctx, -r * 0.76, -r * 0.58, r * 0.06 * (0.6 + tw * 0.5), '#ffffff', 4, 0.26, 0.2);
+  drawStar(ctx, r * 0.7, r * 0.66, r * 0.045 * (1.1 - tw * 0.5), '#fef3c7', 4, 0.26, 0.6);
+
+  ctx.restore();
+};
+
+// ============================================================================
+// 64. CUBO ISOMÉTRICO (carátula proyectada en las tres caras de un cubo flotante)
+// ============================================================================
+export const renderCoverIsometricCube: CoverOrbRenderer = (ctx, cx, cy, r, step, colors, vol, img, isLoaded) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  glowCircle(ctx, 0, 0, r * 1.16, colors.primary, 0.36);
+
+  // Rejilla isométrica de fondo
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.99, 0, TAU);
+  ctx.fillStyle = 'rgba(5, 8, 22, 0.88)';
+  ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(99, 102, 241, 0.25)';
+  ctx.lineWidth = 1;
+  for (let i = -8; i <= 8; i++) {
+    const off = i * r * 0.18;
+    ctx.beginPath();
+    ctx.moveTo(-r + off, -r);
+    ctx.lineTo(r + off, r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(r - off, -r);
+    ctx.lineTo(-r - off, r);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Marco circular
+  ctx.strokeStyle = withAlpha(colors.accent, 0.65);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.985, 0, TAU);
+  ctx.stroke();
+
+  const cubeScale = 0.92 + 0.05 * Math.sin(step * 1.5) + (vol - 0.5) * 0.05;
+  ctx.save();
+  ctx.rotate(Math.sin(step * 0.8) * 0.09);
+  ctx.scale(cubeScale, cubeScale);
+
+  // Vértices del cubo isométrico
+  const A = { x: 0, y: -r * 0.84 };
+  const B = { x: r * 0.72, y: -r * 0.45 };
+  const C = { x: 0, y: -r * 0.06 };
+  const D = { x: -r * 0.72, y: -r * 0.45 };
+  const E = { x: r * 0.72, y: r * 0.42 };
+  const F = { x: 0, y: r * 0.81 };
+  const G = { x: -r * 0.72, y: r * 0.42 };
+
+  // Sombra flotante
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.92, r * 0.5, r * 0.07, 0, 0, TAU);
+  ctx.fill();
+
+  const faces: Array<{ pts: Array<{ x: number; y: number }>; box: [number, number, number, number]; shade: string; edge: string }> = [
+    { pts: [A, B, C, D], box: [-r * 0.72, -r * 0.84, r * 1.44, r * 0.78], shade: 'rgba(255,255,255,0.16)', edge: '#e0f2fe' },
+    { pts: [B, E, F, C], box: [0, -r * 0.84, r * 0.72, r * 1.65], shade: 'rgba(2, 6, 23, 0.38)', edge: '#bae6fd' },
+    { pts: [D, C, F, G], box: [-r * 0.72, -r * 0.84, r * 0.72, r * 1.65], shade: 'rgba(2, 6, 23, 0.14)', edge: '#bae6fd' }
+  ];
+
+  // Caras con la carátula proyectada
+  faces.forEach((face, idx) => {
+    ctx.save();
+    ctx.beginPath();
+    face.pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.clip();
+
+    // Cada cara muestra una proyección distinta de la carátula
+    if (idx === 0) {
+      paintCoverFitted(ctx, img, isLoaded, -r * 0.78, -r * 0.96, r * 1.56, r * 0.95, colors);
+    } else {
+      paintCoverFitted(ctx, img, isLoaded, face.box[0], face.box[1], face.box[2], face.box[3], colors);
+    }
+    // Sombra de la cara
+    ctx.fillStyle = face.shade;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
+
+    // Arista luminosa
+    ctx.beginPath();
+    face.pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = face.edge;
+    ctx.lineWidth = r * 0.022;
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = colors.primary;
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+
+  // Juntas interiores
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
   ctx.lineWidth = r * 0.014;
   ctx.beginPath();
-  ctx.arc(0, 0, coreR + r * 0.024, 0, TAU);
+  ctx.moveTo(C.x, C.y);
+  ctx.lineTo(A.x, A.y);
+  ctx.moveTo(C.x, C.y);
+  ctx.lineTo(F.x, F.y);
   ctx.stroke();
+
+  // Vértices con pequeños nodos
+  [A, B, C, D, E, F, G].forEach((p, i) => {
+    const pulse = 0.6 + 0.4 * Math.abs(Math.sin(step * 2 + i));
+    glowCircle(ctx, p.x, p.y, r * 0.08, colors.accent, 0.5 * pulse);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 0.022, 0, TAU);
+    ctx.fill();
+  });
+
+  ctx.restore();
+
+  // Mosaicos flotantes alrededor del cubo
+  for (let i = 0; i < 4; i++) {
+    const a = step * 0.45 + (i / 4) * TAU + 0.3;
+    const orbR = r * 0.86;
+    const tx = Math.cos(a) * orbR;
+    const ty = Math.sin(a) * orbR * 0.72;
+    const size = r * (0.07 + 0.018 * Math.sin(step * 2 + i));
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(Math.PI / 4 + Math.sin(step * 1.4 + i) * 0.4);
+    ctx.fillStyle = withAlpha(i % 2 === 0 ? colors.primary : colors.secondary, 0.9);
+    roundRectPath(ctx, -size / 2, -size / 2, size, size, r * 0.015);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawStar(ctx, -r * 0.68, -r * 0.68, r * 0.055, '#ffffff', 4, 0.26, step * 0.4);
+  drawStar(ctx, r * 0.72, -r * 0.6, r * 0.04, withAlpha(colors.accent, 0.9), 4, 0.28, -step * 0.5);
 
   ctx.restore();
 };

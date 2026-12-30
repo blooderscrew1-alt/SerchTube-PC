@@ -20,7 +20,7 @@ interface ReactiveOrbProps {
   onUpdateOrbScale?: (scale: number) => void;
   showWavesAndMic?: boolean;
   waveStyle?: WaveStyle;   // Estilo de onda animada (24 opciones)
-  orbStyle?: OrbStyle;     // Estilo de orbe animado (64 opciones, 44 integran la carátula)
+  orbStyle?: OrbStyle;     // Estilo de orbe animado (47 opciones, 43 integran la carátula)
   waveScale?: number;      // Escala / tamaño de ondas (0.2 a 3.0)
   waveHeight?: number;     // Altura en px (ej. 320)
   wakeWordInfo?: {

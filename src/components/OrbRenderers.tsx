@@ -1,44 +1,44 @@
 import React, { useEffect, useRef } from 'react';
 import { OrbStyle, SystemStatus, Track } from '../types';
 import {
-  renderCoverArcReactor,
-  renderCoverCyberEye,
-  renderCoverPulsar,
-  renderCoverSingularity,
-  renderCoverHologram,
-  renderCoverForcefield,
-  renderCoverAtom,
-  renderCoverCrystal
+  renderCoverPolaroidStack,
+  renderCoverEditorialCollage,
+  renderCoverArcanaCard,
+  renderCoverSnowGlobe,
+  renderCoverBubbleAquarium,
+  renderCoverVinylSleeve,
+  renderCoverDjDualDeck,
+  renderCoverCassetteMixtape
 } from './coverOrbRenderersSet1';
 import {
-  renderCoverMedusa,
-  renderCoverAccelerator,
-  renderCoverTacticalHud,
-  renderCoverEclipse,
-  renderCoverStealthHex,
-  renderCoverFlowerOfLife,
-  renderCoverTesseract,
-  renderCoverSpiral,
-  renderCoverCrystalCover
+  renderCoverSaturnRings,
+  renderCoverMoonPhases,
+  renderCoverAuroraVeil,
+  renderCoverGalaxySpiral,
+  renderCoverFlowerBloom,
+  renderCoverButterflyWings,
+  renderCoverKaleidoscope,
+  renderCoverLotusMandala
 } from './coverOrbRenderersSet2';
 import {
-  renderCoverNeuralCore,
-  renderCoverSupernova,
-  renderCoverWormhole,
-  renderCoverMagnetar,
-  renderCoverDnaHelix,
-  renderCoverCryoCore,
-  renderCoverPlasmaStorm,
-  renderCoverPhotonRings
+  renderCoverArcadeCrt,
+  renderCoverVhsTracking,
+  renderCoverGlitchSignal,
+  renderCoverPixelMosaic,
+  renderCoverHoloCard,
+  renderCoverRadialEqualizer,
+  renderCoverLedMatrix,
+  renderCoverWireframeGlobe
 } from './coverOrbRenderersSet3';
 import {
-  renderCoverGraviton,
-  renderCoverQuantumCloud,
-  renderCoverSolarFlare,
-  renderCoverLaserGrid,
-  renderCoverIonEngine,
-  renderCoverFusionTokamak,
-  renderCoverCyberMandala
+  renderCoverStainedGlass,
+  renderCoverOrigamiCrane,
+  renderCoverPaperLantern,
+  renderCoverHourglass,
+  renderCoverVintageCamera,
+  renderCoverFilmProjector,
+  renderCoverPorcelainPlate,
+  renderCoverIsometricCube
 } from './coverOrbRenderersSet4';
 
 interface OrbRendererProps {
@@ -157,7 +157,7 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
 
       // Dispatch specific orb renderer
       switch (curStyle) {
-        // --- NUEVOS ORBES CON CARÁTULA Y FOTO DE ARTISTA (12 ESTILOS) ---
+        // --- ORBES CON CARÁTULA Y FOTO DE ARTISTA ---
         case 'cover_vinyl_turntable':
           renderCoverVinylTurntable(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
@@ -182,9 +182,6 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
         case 'cover_compact_disc':
           renderCoverCompactDisc(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_crystal_prism':
-          renderCoverCrystalPrism(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
-          break;
         case 'cover_matrix_cyber':
           renderCoverMatrixCyber(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
@@ -195,161 +192,113 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
           renderCoverSwissGoldWatch(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
 
-        // --- 32 NUEVOS ORBES TEMÁTICOS CON CARÁTULA (33-64) ---
-        case 'cover_arc_reactor':
-          renderCoverArcReactor(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        // --- 32 ORBES CREATIVOS CON CARÁTULA ---
+        case 'cover_polaroid_stack':
+          renderCoverPolaroidStack(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_cyber_eye':
-          renderCoverCyberEye(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_editorial_collage':
+          renderCoverEditorialCollage(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_pulsar':
-          renderCoverPulsar(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_arcana_card':
+          renderCoverArcanaCard(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_singularity':
-          renderCoverSingularity(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_snow_globe':
+          renderCoverSnowGlobe(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_hologram':
-          renderCoverHologram(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_bubble_aquarium':
+          renderCoverBubbleAquarium(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_forcefield':
-          renderCoverForcefield(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_vinyl_sleeve':
+          renderCoverVinylSleeve(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_atom':
-          renderCoverAtom(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_dj_dual_deck':
+          renderCoverDjDualDeck(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_crystal':
-          renderCoverCrystal(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_cassette_mixtape':
+          renderCoverCassetteMixtape(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_medusa':
-          renderCoverMedusa(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_saturn_rings':
+          renderCoverSaturnRings(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_accelerator':
-          renderCoverAccelerator(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_moon_phases':
+          renderCoverMoonPhases(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_tactical_hud':
-          renderCoverTacticalHud(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_aurora_veil':
+          renderCoverAuroraVeil(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_eclipse':
-          renderCoverEclipse(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_galaxy_spiral':
+          renderCoverGalaxySpiral(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_stealth_hex':
-          renderCoverStealthHex(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_flower_bloom':
+          renderCoverFlowerBloom(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_flower_of_life':
-          renderCoverFlowerOfLife(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_butterfly_wings':
+          renderCoverButterflyWings(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_tesseract':
-          renderCoverTesseract(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_kaleidoscope':
+          renderCoverKaleidoscope(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_spiral':
-          renderCoverSpiral(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_lotus_mandala':
+          renderCoverLotusMandala(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_crystal_cover':
-          renderCoverCrystalCover(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_arcade_crt':
+          renderCoverArcadeCrt(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_neural_core':
-          renderCoverNeuralCore(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_vhs_tracking':
+          renderCoverVhsTracking(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_supernova':
-          renderCoverSupernova(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_glitch_signal':
+          renderCoverGlitchSignal(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_wormhole':
-          renderCoverWormhole(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_pixel_mosaic':
+          renderCoverPixelMosaic(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_magnetar':
-          renderCoverMagnetar(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_holo_card':
+          renderCoverHoloCard(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_dna_helix':
-          renderCoverDnaHelix(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_radial_equalizer':
+          renderCoverRadialEqualizer(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_cryo_core':
-          renderCoverCryoCore(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_led_matrix':
+          renderCoverLedMatrix(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_plasma_storm':
-          renderCoverPlasmaStorm(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_wireframe_globe':
+          renderCoverWireframeGlobe(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_photon_rings':
-          renderCoverPhotonRings(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_stained_glass':
+          renderCoverStainedGlass(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_graviton':
-          renderCoverGraviton(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_origami_crane':
+          renderCoverOrigamiCrane(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_quantum_cloud':
-          renderCoverQuantumCloud(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_paper_lantern':
+          renderCoverPaperLantern(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_solar_flare':
-          renderCoverSolarFlare(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_hourglass':
+          renderCoverHourglass(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_laser_grid':
-          renderCoverLaserGrid(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_vintage_camera':
+          renderCoverVintageCamera(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_ion_engine':
-          renderCoverIonEngine(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_film_projector':
+          renderCoverFilmProjector(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_fusion_tokamak':
-          renderCoverFusionTokamak(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_porcelain_plate':
+          renderCoverPorcelainPlate(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
-        case 'cover_cyber_mandala':
-          renderCoverCyberMandala(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
+        case 'cover_isometric_cube':
+          renderCoverIsometricCube(ctx, cx, cy, actRadius, step, curColors, volFactor, coverImg, isCoverLoaded);
           break;
 
         // --- ORBES ORIGINALES ---
-        case 'iron_arc_reactor':
-          renderArcReactor(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'cyber_hud_eye':
-          renderCyberHudEye(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'plasma_pulsar':
-          renderPlasmaPulsar(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'quantum_singularity':
-          renderQuantumSingularity(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'hologram_wireframe':
-          renderHologramWireframe(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'energy_forcefield':
-          renderEnergyForcefield(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'atomic_orbital':
-          renderAtomicOrbital(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
         case 'neon_gyroscope':
           renderNeonGyroscope(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'crystal_quartz':
-          renderCrystalQuartz(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'bioluminescent_jelly':
-          renderBioluminescentJelly(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'tachyon_accelerator':
-          renderTachyonAccelerator(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'radar_tactical_cross':
-          renderRadarTacticalCross(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'solar_eclipse':
-          renderSolarEclipse(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
           break;
         case 'digital_matrix_nexus':
           renderDigitalMatrixNexus(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
           break;
         case 'sound_ripple_3d':
           renderSoundRipple3D(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'stealth_hex_orb':
-          renderStealthHexOrb(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'sacred_flower_life':
-          renderSacredFlowerLife(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'hypercube_tesseract':
-          renderHypercubeTesseract(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
-          break;
-        case 'vortex_black_hole':
-          renderVortexBlackHole(ctx, cx, cy, actRadius, step, curColors, volFactor, isListening);
           break;
         case 'classic_core':
         default:

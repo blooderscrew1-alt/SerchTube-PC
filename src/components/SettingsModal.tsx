@@ -4210,10 +4210,10 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             id="visual_effects"
             title="Transparencias, Ondas y Efectos Visuales"
             icon={<Layers size={16} />}
-            summary={`Opacidades: Fondo ${Math.round(videoOpacity * 100)}%, Ondas ${Math.round((visualConfig?.wavesOpacity ?? 0.85) * 100)}% • 32 Estilos de Orbe • 24 Estilos de Onda • Pantalla completa`}
+            summary={`Opacidades: Fondo ${Math.round(videoOpacity * 100)}%, Ondas ${Math.round((visualConfig?.wavesOpacity ?? 0.85) * 100)}% • ${ORB_STYLES_INFO.length} Estilos de Orbe • 24 Estilos de Onda • Pantalla completa`}
             badge={
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono border border-red-500/30">
-                32 ORBES / 24 ONDAS
+                {ORB_STYLES_INFO.length} ORBES / 24 ONDAS
               </span>
             }
             isExpanded={!!expandedSections['visual_effects']}
@@ -4549,7 +4549,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                         Estilos de Orbes Reactivos ({ORB_STYLES_INFO.length} Modelos - Carátula & Artista)
                       </span>
                       <p className="text-[11px] text-gray-400">
-                        Selecciona entre {ORB_STYLES_INFO.length} arquetipos dinámicos: 44 integran la carátula de la canción en reactores arc, ojos cyber, púlsares, singularidades, hologramas, campos de fuerza, átomos, cristales, medusas, aceleradores, HUD tácticos, eclipses, hexágonos stealth, flor de la vida, teseractos, espirales y más de 15 conceptos sci-fi y de energía.
+                        Selecciona entre {ORB_STYLES_INFO.length} arquetipos dinámicos: 43 integran la carátula de la canción en vinilos, polaroids, globos de nieve, cartas holográficas, vitrales, cámaras, cubos isométricos y más de 30 animaciones creativas.
                       </p>
                     </div>
                   </div>
