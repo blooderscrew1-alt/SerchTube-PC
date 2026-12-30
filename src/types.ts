@@ -3,6 +3,9 @@ export type NodeRole = 'master' | 'satellite';
 export type SystemStatus = 'idle' | 'listening' | 'processing' | 'speaking' | 'satellite_active' | 'error';
 
 export type VoicePersonality =
+  // Base (10). Nota: 'conductor' y 'copiloto_rally' conservan su id histórico
+  // por compatibilidad con configuraciones guardadas, pero su temática ya no
+  // es de automóvil: son "Operador Técnico" y "Sprint Esports".
   | 'directa'
   | 'animada'
   | 'formal'
@@ -12,7 +15,24 @@ export type VoicePersonality =
   | 'copiloto_rally'
   | 'locutor_fm'
   | 'calida'
-  | 'cyberpunk';
+  | 'cyberpunk'
+  // Ampliación: 16 personalidades nuevas orientadas a PC y escritorio.
+  | 'profesor'
+  | 'filosofo'
+  | 'pirata'
+  | 'robot'
+  | 'gamer'
+  | 'streamer'
+  | 'detective'
+  | 'chef'
+  | 'coach'
+  | 'astronauta'
+  | 'vampiro'
+  | 'cuentacuentos'
+  | 'militar'
+  | 'hacker'
+  | 'poeta'
+  | 'narrador_deportivo';
 
 export type ClockStyle =
   | 'mono'               // 1. Monospace Técnico Clásico

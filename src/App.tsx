@@ -31,6 +31,7 @@ import { googleHomeService } from './services/googleHomeService';
 import { isPureResumePhrase, extractYouTubeId, isValidYouTubeId, isValidTrackTitleClient, sanitizeTrackClient } from './utils/youtube';
 import { applyTrackMetadata, cleanQueueTrack, needsTitleRepair, getTrackDisplayTitle, getTrackDisplayArtist } from './utils/queueTracks';
 import { getEnthusiasticFeedback } from './utils/speechPhrases';
+import { getActivePersonalities, isVoicePersonality, sanitizePersonalityMix } from './utils/voicePersonalities';
 import { isPcMicInUseForPriority } from './utils/micPriority';
 
 // Los paneles pesados se cargan la primera vez que se abren. Tras esa primera
@@ -736,6 +737,8 @@ export default function App() {
   const [speechConfig, setSpeechConfig] = useState<SpeechConfig>(() => {
     const defaultConfig: SpeechConfig = {
       personality: 'animada',
+      personalityMixMode: false,
+      personalityMix: [],
       speechRate: 1.0,
       speechPitch: 1.0,
       speechVolume: 1.0,
@@ -775,6 +778,13 @@ export default function App() {
         cfg.duckingVolume = isNaN(duckingVolume)
           ? 0
           : Math.min(100, Math.max(0, Math.round(duckingVolume / 10) * 10));
+        // Personalidades: validar la elegida y sanear la lista del Modo Mezcla.
+        if (!isVoicePersonality(cfg.personality)) cfg.personality = 'animada';
+        cfg.personalityMixMode = cfg.personalityMixMode === true;
+        cfg.personalityMix = sanitizePersonalityMix(cfg.personalityMix, cfg.personality, false);
+        if (cfg.personalityMixMode && cfg.personalityMix.length === 0) {
+          cfg.personalityMix = [cfg.personality];
+        }
         return cfg;
       }
     } catch (e) {}
@@ -1915,7 +1925,7 @@ export default function App() {
                   NodeSyncService.getInstance().setCustomHost(`${found.ip}:${found.port}`);
 
                   // Reconectar WebSocket directamente al nuevo host detectado
-                  setAssistantResponse(`¡Reconectado con el coche en ${found.ip}:${found.port}!`);
+                  setAssistantResponse(`¡Reconectado con el equipo principal en ${found.ip}:${found.port}!`);
                 }
               });
             }
@@ -2019,7 +2029,7 @@ export default function App() {
               action: 'play',
               query: sharedParam
             });
-            setAssistantResponse('Enviando vídeo compartido al coche...');
+            setAssistantResponse('Enviando vídeo compartido al equipo principal...');
           } else {
             handleMusicSearch(sharedParam, false);
           }
@@ -2855,6 +2865,7 @@ export default function App() {
         body: JSON.stringify({
           transcript: rawTranscript,
           personality: speechConfig.personality,
+          personalities: getActivePersonalities(speechConfig),
           currentTrack: playerStateRef.current.currentTrack,
           currentVolume: playerStateRef.current.volume
         })
@@ -2870,9 +2881,9 @@ export default function App() {
         if (isVolAction) {
           const beepType = actionStr === 'volume_up' ? 'up' : (actionStr === 'volume_down' ? 'down' : 'neutral');
           AudioEngine.getInstance().playBeep(beepType);
-          setAssistantResponse(`Volumen enviado al coche`);
+          setAssistantResponse(`Volumen enviado al equipo principal`);
         } else {
-          setAssistantResponse(`Transmitido al coche: "${rawTranscript}"`);
+          setAssistantResponse(`Transmitido al equipo principal: "${rawTranscript}"`);
           await speech.speak(parsedCommand.speechFeedback || "Orden enviada.");
         }
       } else {
@@ -2889,7 +2900,7 @@ export default function App() {
       setSystemStatus('idle');
       speech.setProcessingCommand(false);
     }
-  }, [speechConfig.personality, nodeRole, cancelDelayedMicCountdown]);
+  }, [speechConfig.personality, speechConfig.personalityMixMode, speechConfig.personalityMix, nodeRole, cancelDelayedMicCountdown]);
 
   // Modificar el volumen EXCLUSIVO de la aplicación SerchTube (0 a 15) desde teclado o control, sin alterar el volumen de Windows
   const handleAppVolumeStep = useCallback((delta: number, source: 'teclado' | 'control' = 'teclado') => {
@@ -3319,7 +3330,7 @@ export default function App() {
 
     // Generate natural, cheerful and friendly feedback if not provided
     if (!feedback) {
-      const personality = speechConfigRef.current?.personality || 'animada';
+      const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
       feedback = getEnthusiasticFeedback(action, query, personality, {
         volume: volumeVal,
         preset: command.presetName
@@ -3673,7 +3684,7 @@ export default function App() {
       case 'show_qr':
         setQrCountdownDuration(10);
         setIsQrCountdownModalOpen(true);
-        feedback = getEnthusiasticFeedback('show_qr', speechConfig.personality || 'animada');
+        feedback = getEnthusiasticFeedback('show_qr', '', getActivePersonalities(speechConfig));
         AudioEngine.getInstance().playBeep('up');
         break;
 
@@ -4540,7 +4551,7 @@ export default function App() {
           timestamp: Date.now()
         });
 
-        const personality = speechConfigRef.current?.personality || 'animada';
+        const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
         const feedbackMsg = getEnthusiasticFeedback('play', newTrack.title, personality);
         setAssistantResponse(`[${fromNode}] ${feedbackMsg}`);
         SpeechService.getInstance().speak(feedbackMsg);
@@ -4556,7 +4567,7 @@ export default function App() {
         });
         setPlayerState(prev => ({ ...prev, isPlaying: false }));
         enforcePostPlaybackMicSafety();
-        const personality = speechConfigRef.current?.personality || 'animada';
+        const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
         const currentTitle = playerStateRef.current?.currentTrack?.title || '';
         const feedbackMsg = getEnthusiasticFeedback('pause', currentTitle, personality);
         setSatelliteCommandNotification({
@@ -4580,7 +4591,7 @@ export default function App() {
         enforcePostPlaybackMicSafety();
         handleResumeMusic();
         const currentTitle = playerStateRef.current?.currentTrack?.title || lastKnownTrackRef.current?.title || '';
-        const personality = speechConfigRef.current?.personality || 'animada';
+        const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
         const msg = getEnthusiasticFeedback('resume', currentTitle, personality);
         setSatelliteCommandNotification({
           nodeName: fromNode,
@@ -4695,7 +4706,7 @@ export default function App() {
 
       case 'NEXT': {
         handleNextTrack();
-        const personality = speechConfigRef.current?.personality || 'animada';
+        const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
         const nextMsg = getEnthusiasticFeedback('next', '', personality);
         setSatelliteCommandNotification({
           nodeName: fromNode,
@@ -4709,7 +4720,7 @@ export default function App() {
 
       case 'PREV': {
         handlePreviousTrack();
-        const personality = speechConfigRef.current?.personality || 'animada';
+        const personality = getActivePersonalities(speechConfigRef.current || { personality: 'animada' });
         const prevMsg = getEnthusiasticFeedback('previous', '', personality);
         setSatelliteCommandNotification({
           nodeName: fromNode,
@@ -4882,7 +4893,7 @@ export default function App() {
         artist: track.artist
       });
       AudioEngine.getInstance().playBeep('up');
-      setAssistantResponse(`Enviando al coche: "${track.title}"`);
+      setAssistantResponse(`Enviando al equipo principal: "${track.title}"`);
     } else {
       setPlaylistIndex(index);
       setPlayerState(prev => ({
@@ -5368,7 +5379,7 @@ export default function App() {
               rawQuery: query,
               artist: isArtist ? query : undefined
             });
-            setAssistantResponse(`Enviando al coche: "${query}"`);
+            setAssistantResponse(`Enviando al equipo principal: "${query}"`);
             AudioEngine.getInstance().playBeep('up');
           } else {
             if (!tryAcquireTurn('busqueda_directa_ui', query)) {

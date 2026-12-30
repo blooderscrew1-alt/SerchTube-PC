@@ -11,6 +11,7 @@
  */
 
 import { VoicePersonality } from '../types';
+import { PERSONALITY_VOICE_PROFILES } from '../utils/voicePersonalities';
 
 export interface NeuralVoiceInfo {
   /** Identificador de la voz (voiceName de Gemini TTS), ej: 'Puck' */
@@ -55,18 +56,11 @@ export const NEURAL_VOICE_GROUPS: Array<{ label: string; voices: NeuralVoiceInfo
  * Directiva de estilo (en español) que se envía al servidor para modular la
  * actitud de la voz neuronal según la personalidad del asistente.
  */
-export const PERSONALITY_TTS_STYLES: Record<VoicePersonality, string> = {
-  directa: 'Lee el siguiente texto en voz alta, en español, con un tono claro, directo y eficiente, como un asistente de voz profesional.',
-  animada: 'Lee el siguiente texto en voz alta, en español, con mucha energía, alegría y entusiasmo contagioso.',
-  formal: 'Lee el siguiente texto en voz alta, en español, con un tono formal, elegante y tranquilo.',
-  zen: 'Lee el siguiente texto en voz alta, en español, con un tono muy tranquilo, suave y relajante.',
-  conductor: 'Lee el siguiente texto en voz alta, en español, como un locutor de radio enérgico dirigiéndose al conductor.',
-  jarvis: 'Lee el siguiente texto en voz alta, en español, como un mayordomo digital sofisticado, sereno y confiable.',
-  copiloto_rally: 'Lee el siguiente texto en voz alta, en español, con la urgencia y energía de un copiloto de rally.',
-  locutor_fm: 'Lee el siguiente texto en voz alta, en español, como un locutor profesional de radio FM con carisma.',
-  calida: 'Lee el siguiente texto en voz alta, en español, con calidez, amabilidad y cercanía.',
-  cyberpunk: 'Lee el siguiente texto en voz alta, en español, con un tono frío, futurista y ligeramente robótico pero natural.'
-};
+export const PERSONALITY_TTS_STYLES: Record<VoicePersonality, string> = Object.fromEntries(
+  (Object.keys(PERSONALITY_VOICE_PROFILES) as VoicePersonality[]).map(
+    (id) => [id, PERSONALITY_VOICE_PROFILES[id].style]
+  )
+) as Record<VoicePersonality, string>;
 
 /** Devuelve true si el entorno actual puede consultar el endpoint neuronal */
 export function isNeuralTtsSupported(): boolean {

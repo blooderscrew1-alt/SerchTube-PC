@@ -1,4 +1,7 @@
-import { VoicePersonality } from '../types';
+import type { VoicePersonality } from '../types';
+import { isVoicePersonality } from './voicePersonalities';
+import { BASE_PHRASE_BANK, type PhraseBank } from './phraseBankBase';
+import { EXTRA_PHRASE_BANK } from './phraseBankExtra';
 
 export function pickRandom<T>(items: T[]): T {
   return items[Math.floor(Math.random() * items.length)];
@@ -12,11 +15,65 @@ export function pickRandom<T>(items: T[]): T {
 // Se mantiene el mapa vacío por compatibilidad con importaciones existentes.
 export const WAKE_GREETINGS: Partial<Record<VoicePersonality, string[]>> = {};
 
-// Generates enthusiastic, cheerful, friendly, and funny speech responses for any action
+/** Acciones que el servidor u otros módulos llaman con nombres alternativos. */
+const ACTION_ALIASES: Record<string, string> = {
+  volume: 'volume_set',
+  screensaver: 'screensaver_start',
+  pause_music: 'pause',
+  play_music: 'play',
+  next_track: 'next',
+  previous_track: 'previous',
+  prev: 'previous',
+  unmuted: 'unmute'
+};
+
+function mergeBanks(...banks: PhraseBank[]): PhraseBank {
+  const merged: PhraseBank = {};
+  for (const bank of banks) {
+    for (const [action, byPersonality] of Object.entries(bank)) {
+      const target = merged[action] || (merged[action] = {});
+      for (const [personality, phrases] of Object.entries(byPersonality)) {
+        if (!phrases || phrases.length === 0) continue;
+        const key = personality as VoicePersonality;
+        target[key] = [...(target[key] || []), ...phrases];
+      }
+    }
+  }
+  return merged;
+}
+
+const PHRASE_BANK: PhraseBank = mergeBanks(BASE_PHRASE_BANK, EXTRA_PHRASE_BANK);
+
+export type PersonalityChoice = VoicePersonality | VoicePersonality[] | string | string[] | null | undefined;
+
+/**
+ * Normaliza la selección de personalidades:
+ * - acepta una personalidad, una lista o valores externos (p. ej. del servidor)
+ * - descarta ids desconocidos y duplicados
+ * - si no queda ninguna válida, usa 'animada'
+ */
+export function resolvePersonalities(choice?: PersonalityChoice): VoicePersonality[] {
+  const raw = Array.isArray(choice) ? choice : [choice];
+  const result: VoicePersonality[] = [];
+  for (const item of raw) {
+    if (isVoicePersonality(item) && !result.includes(item)) {
+      result.push(item);
+    }
+  }
+  return result.length > 0 ? result : ['animada'];
+}
+
+/**
+ * Devuelve una frase de confirmación para la acción indicada.
+ *
+ * @param personality Una personalidad o una lista (Modo Mezcla). Cuando es una
+ *   lista, en cada llamada se elige al azar una de las personalidades indicadas
+ *   y de ella se toma una frase, de modo que las respuestas mezclan estilos.
+ */
 export function getEnthusiasticFeedback(
   action: string,
   target: string = '',
-  personality: VoicePersonality = 'animada',
+  personality: PersonalityChoice = 'animada',
   extra?: { volume?: number; preset?: string }
 ): string {
   // 🛡️ Filtro estricto: Eliminar cualquier palabra clave como "música" del target
@@ -31,315 +88,45 @@ export function getEnthusiasticFeedback(
   const vol = extra?.volume ?? 70;
   const preset = extra?.preset || 'Hi-Fi';
 
-  const bank: Record<string, Record<string, string[]>> = {
-    play: {
-      animada: [
-        `¡Oído jefe! ¡Marchando ese temazo de ${cleanTarget} con todo el sabor!`,
-        `¡Uff qué buen gusto tienes! Poniéndote ${cleanTarget} para reventar los altavoces de pura fiesta.`,
-        `¡Vámonos que nos vamos! Dale caña a ${cleanTarget}, ¡a cantar a grito pelado!`,
-        `¡A sus órdenes, comandante del ritmo! Desplegando ${cleanTarget} para alegrarte el día.`,
-        `¡Temazo legendario a la vista! Poniendo ${cleanTarget} con toda la buena vibra.`,
-        `¡Marchando esa joya: ${cleanTarget}! Si te sabes la letra, ¡te toca cantarla entera!`,
-        `¡Eso sí que es un temazo con ritmo y salero! Sonando fuerte ${cleanTarget}.`,
-        `¡Petición concedida con una sonrisa! A disfrutar al máximo de ${cleanTarget}.`,
-        `¡Suelten los decibelios, que aquí llega ${cleanTarget} para poner esto en órbita!`,
-        `¡Dale volumen y pásala en grande! Arrancando con ${cleanTarget}.`,
-        `¡Preparando los tímpanos para una dosis de felicidad pura con ${cleanTarget}!`,
-        `¡Así se viaja con estilo! Disfruta a todo pulmón de ${cleanTarget}.`,
-        `¡Alegría pura para el cuerpo! Poniéndote ${cleanTarget} ahora mismo.`,
-        `¡Qué gran elección! Aquí tienes ${cleanTarget} para ponerle fiesta al momento.`
-      ],
-      directa: [
-        `¡Oído! Marchando ${cleanTarget} con toda la energía.`,
-        `¡Reproduciendo ${cleanTarget}! A darle ritmo.`,
-        `¡Temazo listo! Sonando ${cleanTarget} en altavoces.`,
-        `¡En marcha con ${cleanTarget}!`,
-        `¡Petición en marcha: ${cleanTarget}!`
-      ],
-      calida: [
-        `¡Qué maravillosa elección! Disfruta muchísimo de ${cleanTarget}.`,
-        `Poniendo ${cleanTarget} con todo el cariño para acompañarte.`,
-        `¡Me encanta esta canción! Aquí tienes ${cleanTarget} para alegrarte el momento.`,
-        `Qué bonito tema has elegido. A disfrutar juntos de ${cleanTarget}.`
-      ],
-      copiloto_rally: [
-        `¡Acelerador a fondo y temazo en cabina! ¡Lanzando ${cleanTarget}!`,
-        `¡Curva cerrada con el ritmo de ${cleanTarget} a toda pastilla!`,
-        `¡Gas a fondo y que ruja ${cleanTarget} en los altavoces!`
-      ],
-      locutor_fm: [
-        `¡Y para todos ustedes en directo, aquí llega el gran éxito ${cleanTarget}!`,
-        `¡Suban esos decibelios que arranca el temazo ${cleanTarget}!`,
-        `¡Lo pediste en SerchTube y aquí lo tienes sonando a toda potencia: ${cleanTarget}!`
-      ],
-      conductor: [
-        `Ruta despejada y temazo en marcha: reproduciendo ${cleanTarget}.`,
-        `Audio al volante: sonando ${cleanTarget} para amenizar el trayecto.`,
-        `Audio confirmado en cabina: ${cleanTarget} en altavoces.`
-      ]
-    },
-    pause: {
-      animada: [
-        `¡Pausado! Aquí te espero.`,
-        `¡Pausa al canto! En espera.`,
-        `¡Reproducción en pausa!`,
-        `¡Pausa lista, avísame cuando sigamos!`
-      ],
-      directa: [
-        `¡Pausado!`,
-        `Pausa lista.`,
-        `Reproducción en pausa.`
-      ],
-      calida: [
-        `Pausado con gusto, tómate tu tiempo.`,
-        `Pista en pausa para ti.`,
-        `Pausado, aquí te espero con agrado.`
-      ],
-      copiloto_rally: [
-        `¡Pausa en cabina!`,
-        `¡Audio en pausa!`
-      ],
-      locutor_fm: [
-        `¡Pausa en las ondas de SerchTube!`,
-        `¡Pausa en cabina de emisión!`
-      ],
-      formal: [
-        `Reproducción pausada correctamente.`,
-        `Pausa establecida con gusto.`
-      ],
-      zen: [
-        `Pausa en serenidad.`,
-        `Audio en pausa armónica.`
-      ],
-      conductor: [
-        `Pausado en carretera.`,
-        `Audio en pausa al volante.`
-      ],
-      jarvis: [
-        `Reproducción pausada, señor.`,
-        `Sistema en pausa.`
-      ],
-      cyberpunk: [
-        `Canal en pausa.`,
-        `Reproducción congelada en memoria.`
-      ]
-    },
-    resume: {
-      animada: [
-        `¡Se acabó la espera, vuelve el fiestón! ¡A romper la pista!`,
-        `¡De nuevo a la carga! ¡Que no decaiga ese ánimo nunca!`,
-        `¡Reanudando el ritmo! ¡A gozarla como se merece!`,
-        `¡Volvemos con las pilas recargadas! Dale gas al sonido.`,
-        `¡Continuamos el viaje con toda la energía del mundo!`,
-        `¡Vuelve la alegría a los altavoces! ¡Que siga la marcha!`
-      ],
-      directa: [
-        `¡Reanudando con todo el ritmo!`,
-        `¡De vuelta al sonido! Continuando con ${cleanTarget}.`,
-        `¡Pista de nuevo en marcha!`
-      ],
-      calida: [
-        `¡Qué alegría volver a escucharlo! Reanudando ${cleanTarget} para ti.`,
-        `¡De vuelta con las canciones para alegrarte el día!`
-      ],
-      copiloto_rally: [
-        `¡Bandera verde! ¡Gas a fondo con ${cleanTarget}!`,
-        `¡Reanudamos la carrera con todo el sonido!`
-      ],
-      locutor_fm: [
-        `¡Regresamos a las ondas con toda la potencia de ${cleanTarget}!`,
-        `¡Volvemos al ritmo en directo sin parar!`
-      ]
-    },
-    next: {
-      animada: [
-        `¡Pista despachada! A ver qué joyita te tengo preparada ahora...`,
-        `¡Siguiente temazo en camino, agárrate que vienen curvas y mucho ritmo!`,
-        `¡Cambiando de tercio! A ver con qué temazo te sorprendo ahora.`,
-        `¡Saltando de canción! El que no salte no tiene ritmo, ¡vamos con la siguiente!`,
-        `¡Fuera la anterior, bienvenido el siguiente bombazo!`,
-        `¡Avanzando de pista con alegría y mucho swing!`
-      ],
-      directa: [
-        `¡Pasando al siguiente temazo!`,
-        `¡Siguiente canción en camino!`,
-        `¡Avanzando de pista con energía!`
-      ],
-      calida: [
-        `Pasando a la siguiente canción con mucho cariño para ti.`,
-        `¡A ver qué bonito tema nos toca escuchar ahora!`
-      ],
-      copiloto_rally: [
-        `¡Cambio de marcha y nuevo temazo en pista!`,
-        `¡Adelantando a la siguiente canción a toda velocidad!`
-      ],
-      locutor_fm: [
-        `¡Y en la sintonía de SerchTube, damos paso al siguiente exitazo!`,
-        `¡Saltamos al próximo temazo en antena!`
-      ]
-    },
-    previous: {
-      animada: [
-        `¡Rebobinando! Ese tema estaba tan bueno que había que escucharlo otra vez.`,
-        `¡Volviendo atrás en el tiempo! Las buenas canciones merecen doble ración.`,
-        `¡Marcha atrás concedida! De vuelta a disfrutar ese temazo.`,
-        `¡Esa canción merecía una segunda oportunidad! Aquí la tienes de nuevo con alegría.`
-      ],
-      directa: [
-        `¡Volviendo a la canción anterior!`,
-        `¡Retrocediendo pista!`,
-        `¡De vuelta al tema anterior!`
-      ],
-      calida: [
-        `Volviendo a la canción anterior con mucho gusto para ti.`,
-        `¡A disfrutar de nuevo de ese tema tan bonito!`
-      ]
-    },
-    volume_up: {
-      animada: [
-        `¡Subiendo decibelios! ¡Que tiemblen las ventanas con este ritmo!`,
-        `¡Más volumen para el cuerpo! ¡A tope con ese temazo!`,
-        `¡Potencia arriba! ¡Que se enteren todos de nuestro buen gusto!`,
-        `¡Subiendo la potencia sonora! ¡Esto se baila con ganas!`,
-        `¡Más candela a los altavoces! A disfrutar a todo volumen.`
-      ],
-      directa: [
-        `¡Subiendo volumen con energía!`,
-        `¡Más volumen listo!`,
-        `¡Decibelios arriba!`
-      ],
-      calida: [
-        `Subiendo el volumen con gusto para que lo escuches de maravilla.`,
-        `¡Un poquito más de volumen para disfrutarlo mejor!`
-      ]
-    },
-    volume_down: {
-      animada: [
-        `¡Bajando un pelín el volumen para conversar como personas civilizadas!`,
-        `¡Volumen bajado! Suavecito y relajado para cuidar esos oídos de oro.`,
-        `¡Menos decibelios, más relax! Listo el volumen suave.`,
-        `¡Bajando la potencia para que puedas charlar a gusto sin gritar!`
-      ],
-      directa: [
-        `¡Volumen bajado!`,
-        `¡Bajando potencia de sonido!`,
-        `Nivel de sonido más suave.`
-      ],
-      calida: [
-        `Bajando el volumen con gusto para que estés más cómodo.`,
-        `Listo, volumen más suave y tranquilo.`
-      ]
-    },
-    volume_set: {
-      animada: [
-        `¡Volumen colocado exactamente en nivel ${vol}! ¡Nivel impecable para disfrutar!`,
-        `¡Sonido ajustado al nivel ${vol}! Listo para seguir con toda la vibra.`,
-        `¡A sus órdenes! Volumen en el ${vol}, ¡a gozarla sin medida!`
-      ],
-      directa: [
-        `¡Volumen en nivel ${vol}!`,
-        `Nivel fijado en ${vol}.`
-      ]
-    },
-    mute: {
-      animada: [
-        `¡Modo ninja activado! Calladito me quedo, no digo ni mu.`,
-        `¡Mute al canto! Silencio total hasta que me pidas más fiesta.`,
-        `¡Audio en mudo! Calladito como estatua de cera.`,
-        `¡Silencio sepulcral! Me hago el dormido hasta que des la orden.`
-      ],
-      directa: [
-        `¡Audio silenciado!`,
-        `¡Modo silencio activo!`
-      ],
-      calida: [
-        `Audio silenciado con gusto, avísame cuando quieras que regrese el sonido.`,
-        `Listo, todo en silencio para tu tranquilidad.`
-      ]
-    },
-    unmute: {
-      animada: [
-        `¡Sonido de vuelta! ¡Se rompió el silencio, que viva la fiesta!`,
-        `¡Reactivando altavoces! ¡Que fluya de nuevo la energía y el buen sonido!`,
-        `¡De vuelta al aire! Aquí volvemos con toda la potencia para gozar.`
-      ],
-      directa: [
-        `¡Sonido reactivado!`,
-        `¡Audio encendido de nuevo!`
-      ],
-      calida: [
-        `¡Qué bueno tener el sonido de vuelta! A seguir disfrutando.`,
-        `¡Sonido restaurado con mucho gusto!`
-      ]
-    },
-    repeat: {
-      animada: [
-        `¡En bucle infinito! Cuando un tema es una obra de arte, ¡se repite sin culpa!`,
-        `¡Otra vez la misma! Si te hace feliz, ¡la repetimos hasta que te la aprendas de memoria!`
-      ],
-      directa: [
-        `¡Repitiendo temazo!`,
-        `¡Canción en bucle!`
-      ]
-    },
-    fullscreen_on: {
-      animada: [
-        `¡Pantalla completa activada! ¡Todo el espectáculo a pantalla gigante!`,
-        `¡A pantalla completa! Que no se escape ningún detalle visual.`
-      ],
-      directa: [
-        `¡Pantalla completa activada!`,
-        `¡Modo pantalla completa!`
-      ]
-    },
-    fullscreen_off: {
-      animada: [
-        `¡Volvemos a vista compacta! Todo bajo control en la cabina.`,
-        `¡Pantalla reducida lista!`
-      ],
-      directa: [
-        `¡Saliendo de pantalla completa!`,
-        `Pantalla estándar.`
-      ]
-    },
-    screensaver_start: {
-      animada: [
-        `¡Activando protector de pantalla para descansar la vista! Que el sonido siga volando.`,
-        `¡Luces fuera, sonido dentro! Modo OLED activo para tu relax.`
-      ],
-      directa: [
-        `¡Protector de pantalla activado!`,
-        `Modo pantalla OLED activo.`
-      ]
-    },
-    screensaver_stop: {
-      animada: [
-        `¡Bienvenido de vuelta a la luz! Aquí tienes de nuevo la consola lista.`,
-        `¡Desactivando protector, pantalla lista para la acción!`
-      ],
-      directa: [
-        `¡Protector desactivado!`,
-        `Pantalla normal lista.`
-      ]
-    },
-    show_qr: {
-      animada: [
-        `¡Aquí tienes el código QR! Tienes 10 segundos para escanear y conectar tu teléfono.`,
-        `¡Desplegando código QR de vinculación por 10 segundos! ¡Apunta tu cámara!`
-      ],
-      directa: [
-        `Mostrando código QR de vinculación durante 10 segundos.`,
-        `Código QR en pantalla por 10 segundos.`
-      ]
-    }
-  };
+  const normalizedAction = ACTION_ALIASES[action] || action;
+  const actionGroup = PHRASE_BANK[normalizedAction] || PHRASE_BANK.play;
 
-  const actionGroup = bank[action] || bank.play;
-  const personalityList =
-    actionGroup[personality] ||
-    actionGroup.animada ||
-    actionGroup.directa ||
-    Object.values(actionGroup)[0];
+  // Personalidades activas (una sola o varias en Modo Mezcla).
+  const selected = resolvePersonalities(personality);
 
-  return pickRandom(personalityList);
+  // Solo participan las personalidades seleccionadas que tengan frases para
+  // esta acción; así nunca se cuela un estilo que el usuario no eligió.
+  const eligible = selected.filter(p => (actionGroup[p]?.length ?? 0) > 0);
+
+  let pool: string[] | undefined;
+  if (eligible.length > 0) {
+    const chosen = eligible[Math.floor(Math.random() * eligible.length)];
+    pool = actionGroup[chosen];
+  }
+  // Red de seguridad (no debería usarse: el banco cubre todas las acciones).
+  if (!pool || pool.length === 0) {
+    pool = actionGroup.animada || actionGroup.directa || Object.values(actionGroup).find(list => list && list.length > 0);
+  }
+  if (!pool || pool.length === 0) {
+    return `Listo: ${cleanTarget}.`;
+  }
+
+  const phrase = pickRandom(pool);
+  return phrase
+    .replace(/\$\{target\}/g, cleanTarget)
+    .replace(/\$\{vol\}/g, String(vol))
+    .replace(/\$\{preset\}/g, preset);
+}
+
+/** Acciones disponibles en el banco (útil para pruebas y depuración). */
+export function getAvailablePhraseActions(): string[] {
+  return Object.keys(PHRASE_BANK);
+}
+
+/** Personalidades con frases para una acción concreta (útil para pruebas). */
+export function getPersonalitiesForAction(action: string): VoicePersonality[] {
+  const normalizedAction = ACTION_ALIASES[action] || action;
+  const group = PHRASE_BANK[normalizedAction];
+  if (!group) return [];
+  return (Object.keys(group) as VoicePersonality[]).filter(p => (group[p]?.length ?? 0) > 0);
 }

@@ -7,9 +7,22 @@ import {
   NEURAL_VOICES,
   PERSONALITY_TTS_STYLES
 } from './neuralTts';
+import {
+  PERSONALITY_VOICE_PROFILES,
+  VOICE_PERSONALITIES,
+  getActivePersonalities,
+  isVoicePersonality
+} from '../utils/voicePersonalities';
 
 export interface SpeechConfig {
   personality: VoicePersonality;
+  /**
+   * Modo Mezcla: si es true, en cada respuesta se elige al azar una de las
+   * personalidades marcadas en `personalityMix` (frases y estilo de voz).
+   */
+  personalityMixMode?: boolean;
+  /** Personalidades seleccionadas para el Modo Mezcla (una o varias). */
+  personalityMix?: VoicePersonality[];
   voiceURI?: string;
   useEdgeReadAloudVoice?: boolean;
   /** Motor de voz: 'neural' = voces neuronales ultra-realistas de Microsoft (recomendado) */
@@ -66,18 +79,9 @@ export interface SpeechConfig {
  * (Valores aceptados por el servidor: emphasis, soft, whispering, breathy, excited,
  * angry, sad, embarrassed, calm.)
  */
-export const EXPRESION_POR_PERSONALIDAD: Record<string, string> = {
-  directa: '',
-  animada: 'excited',
-  formal: '',
-  zen: 'calm',
-  conductor: 'excited',
-  jarvis: 'calm',
-  copiloto_rally: 'excited',
-  locutor_fm: 'excited',
-  calida: 'soft',
-  cyberpunk: 'calm'
-};
+export const EXPRESION_POR_PERSONALIDAD: Record<string, string> = Object.fromEntries(
+  VOICE_PERSONALITIES.map((p) => [p.id, PERSONALITY_VOICE_PROFILES[p.id].expr])
+);
 
 export function normalizeText(str: string): string {
   if (!str) return '';
@@ -373,6 +377,8 @@ export class SpeechService {
 
   private config: SpeechConfig = {
     personality: 'directa',
+    personalityMixMode: false,
+    personalityMix: [],
     speechRate: 1.0,
     speechPitch: 1.0,
     speechVolume: 1.0,
@@ -1293,22 +1299,25 @@ export class SpeechService {
   }
 
   /**
+   * Personalidad efectiva para la siguiente locución.
+   * - Modo normal: la personalidad elegida.
+   * - Modo Mezcla: una personalidad al azar de las seleccionadas, de modo que
+   *   también cambien la velocidad, el tono y la actitud de la voz.
+   */
+  public getEffectivePersonality(): VoicePersonality {
+    const active = getActivePersonalities(this.config);
+    return active[Math.floor(Math.random() * active.length)] || 'animada';
+  }
+
+  /**
    * Multiplicadores de personalidad para velocidad y tono (afectan a ambos motores).
    */
-  private getPersonalityMultipliers(): { rate: number; pitch: number } {
-    switch (this.config.personality) {
-      case 'animada': return { rate: 1.14, pitch: 1.12 };
-      case 'formal': return { rate: 0.96, pitch: 0.95 };
-      case 'zen': return { rate: 0.82, pitch: 0.88 };
-      case 'conductor': return { rate: 1.16, pitch: 1.04 };
-      case 'jarvis': return { rate: 1.08, pitch: 0.90 };
-      case 'copiloto_rally': return { rate: 1.25, pitch: 1.15 };
-      case 'locutor_fm': return { rate: 1.10, pitch: 1.05 };
-      case 'calida': return { rate: 0.98, pitch: 1.08 };
-      case 'cyberpunk': return { rate: 1.04, pitch: 0.82 };
-      case 'directa':
-      default: return { rate: 1.12, pitch: 1.0 };
-    }
+  private getPersonalityMultipliers(personality?: VoicePersonality): { rate: number; pitch: number } {
+    const id: VoicePersonality = isVoicePersonality(personality)
+      ? personality
+      : (isVoicePersonality(this.config.personality) ? this.config.personality : 'directa');
+    const profile = PERSONALITY_VOICE_PROFILES[id] || PERSONALITY_VOICE_PROFILES.directa;
+    return { rate: profile.rate, pitch: profile.pitch };
   }
 
   /** Detiene la reproducción de audio neuronal en curso (nueva orden o cancelación) */
@@ -1329,7 +1338,7 @@ export class SpeechService {
    * (canal "Leer en voz alta" de Edge). Devuelve false si no se pudo iniciar, para
    * que el llamador haga fallback a las voces del navegador.
    */
-  private async speakWithNeural(sanitized: string, engine: 'elevenlabs' | 'gemini' | 'edge', finalRate: number, finalPitch: number, callId: number): Promise<boolean> {
+  private async speakWithNeural(sanitized: string, engine: 'elevenlabs' | 'gemini' | 'edge', finalRate: number, finalPitch: number, callId: number, effectivePersonality?: VoicePersonality): Promise<boolean> {
     if (!isNeuralTtsSupported()) return false;
     // ElevenLabs solo si hay voz configurada (con clave guardada); si no, saltar al siguiente motor
     if (engine === 'elevenlabs' && !this.config.elevenVoice) return false;
@@ -1338,8 +1347,13 @@ export class SpeechService {
       ? this.config.neuralVoice
       : DEFAULT_NEURAL_VOICE;
 
+    // Personalidad efectiva: en Modo Mezcla cambia en cada locución.
+    const voicePersonality: VoicePersonality = isVoicePersonality(effectivePersonality)
+      ? effectivePersonality
+      : (isVoicePersonality(this.config.personality) ? this.config.personality : 'directa');
+
     // Estilo de actitud vocal según la personalidad + ajuste fino de velocidad del usuario
-    const baseStyle = PERSONALITY_TTS_STYLES[this.config.personality] || PERSONALITY_TTS_STYLES.directa;
+    const baseStyle = PERSONALITY_TTS_STYLES[voicePersonality] || PERSONALITY_TTS_STYLES.directa;
     const ratePct = Math.round((finalRate - 1) * 100);
     const style = ratePct !== 0
       ? `${baseStyle} Velocidad de locución: ${ratePct > 0 ? 'un ' + Math.min(45, ratePct) + '% más rápida de lo normal' : 'un ' + Math.min(45, -ratePct) + '% más lenta de lo normal'}.`
@@ -1354,7 +1368,7 @@ export class SpeechService {
         : engine === 'edge'
           // Voces neuronales EN LINEA de Microsoft Edge: gratis, sin clave ni cuenta.
           // La personalidad del asistente se traduce a una actitud (prosodia).
-          ? { engine: 'edge', voice: this.config.edgeVoice || 'es-MX-JorgeNeural', speed: finalRate, expr: EXPRESION_POR_PERSONALIDAD[this.config.personality] || '', shouldAbort }
+          ? { engine: 'edge', voice: this.config.edgeVoice || 'es-MX-JorgeNeural', speed: finalRate, expr: EXPRESION_POR_PERSONALIDAD[voicePersonality] || '', shouldAbort }
           : { engine: 'gemini', voice, style, shouldAbort }
       );
     } catch (err) {
@@ -1477,8 +1491,10 @@ export class SpeechService {
       } catch (_) {}
     }
 
-    // Velocidad y tono finales = ajustes del usuario × personalidad
-    const mult = this.getPersonalityMultipliers();
+    // Velocidad y tono finales = ajustes del usuario × personalidad efectiva
+    // (una sola personalidad o una elegida al azar del Modo Mezcla).
+    const effectivePersonality = this.getEffectivePersonality();
+    const mult = this.getPersonalityMultipliers(effectivePersonality);
     const finalRate = (this.config.speechRate ?? 1.0) * mult.rate;
     const finalPitch = (this.config.speechPitch ?? 1.0) * mult.pitch;
 
@@ -1511,12 +1527,12 @@ export class SpeechService {
         if (engine === 'edge') {
           // Primero las voces neuronales EN LINEA de Edge (gratis y sin clave); si el
           // servicio no responde, se cae a las voces locales del navegador.
-          const hablo = await this.speakWithNeural(sanitized, 'edge', finalRate, finalPitch, mySeq);
+          const hablo = await this.speakWithNeural(sanitized, 'edge', finalRate, finalPitch, mySeq, effectivePersonality);
           if (hablo) return;
           return await this.speakWithBrowser(sanitized, finalRate, finalPitch, mySeq);
         }
 
-        const started = await this.speakWithNeural(sanitized, engine, finalRate, finalPitch, mySeq);
+        const started = await this.speakWithNeural(sanitized, engine, finalRate, finalPitch, mySeq, effectivePersonality);
         if (started) return;
       }
     } finally {

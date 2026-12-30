@@ -36,6 +36,7 @@ import {
   type CatalogTrack
 } from "./youtubeEngine.ts";
 import { resolveMusicalContext, isTrackGenreCoherent } from "./musicContextEngine.ts";
+import { getEnthusiasticFeedback, resolvePersonalities, type PersonalityChoice } from "./src/utils/speechPhrases.ts";
 import {
   searchGoogleForVideo,
   correctQueryWithGoogle,
@@ -802,14 +803,14 @@ app.get(["/remote", "/mando", "/satellite", "/control", "/qr"], (req, res) => {
 
 // Voice Command Interpretation endpoint (Local High-Performance NLP)
 app.post("/api/gemini/voice-command", async (req, res) => {
-  const { transcript, personality = 'directa', currentTrack, currentVolume } = req.body;
+  const { transcript, personality = 'directa', personalities, currentTrack, currentVolume } = req.body;
 
   if (!transcript || typeof transcript !== 'string') {
     return res.status(400).json({ error: "Transcript is required" });
   }
 
   // Local NLP parsing (100% resilient and instant)
-  const localResult = parseVoiceCommandLocally(transcript, personality, currentTrack, currentVolume);
+  const localResult = parseVoiceCommandLocally(transcript, personality, currentTrack, currentVolume, personalities);
   res.json(localResult);
 });
 
@@ -817,748 +818,31 @@ function pickRandomOption<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-// Fallback local parser with rich dynamic variants tailored for SerchTube Music
-let dynamicFeedbackCache: Record<string, Record<string, string[]>> | null = null;
-function parseVoiceCommandLocally(transcript: string, personality: string, currentTrack?: any, currentVolume?: number): any {
+// Parser local de órdenes de voz. Las respuestas habladas salen del banco
+// compartido de personalidades (src/utils/speechPhrases.ts), el mismo que usa
+// el frontend, para que las 26 personalidades y el Modo Mezcla funcionen igual
+// aunque el servidor responda sin conexión a Internet.
+function parseVoiceCommandLocally(
+  transcript: string,
+  personality: string,
+  currentTrack?: any,
+  currentVolume?: number,
+  personalities?: string[]
+): any {
   const text = (transcript || "").trim().toLowerCase();
   const currentTitle = currentTrack?.title || null;
 
+  // Personalidades activas: si el frontend envió la lista del Modo Mezcla se
+  // usa esa; si no, la personalidad única (compatibilidad hacia atrás).
+  const activeSelection: PersonalityChoice =
+    Array.isArray(personalities) && personalities.length > 0 ? personalities : personality;
+  const activePersonalities = resolvePersonalities(activeSelection);
+
   const getDynamicFeedback = (action: string, params: { target?: string; volume?: number; preset?: string } = {}) => {
-    const target = params.target || currentTitle || "tu música";
+    const target = params.target || currentTitle || "";
     const vol = params.volume ?? currentVolume ?? 70;
     const preset = params.preset || "Hi-Fi";
-
-    const feedbackMap: Record<string, Record<string, string[]>> = dynamicFeedbackCache || (dynamicFeedbackCache = {
-      play: {
-        animada: [
-          `¡Oído cocina, jefe! ¡Marchando ese temazo de ${target} con todo el sabor!`,
-          `¡Uff qué buen gusto tienes! Poniéndote ${target} para reventar los altavoces de pura fiesta.`,
-          `¡Vámonos que nos vamos! Dale caña a ${target}, ¡a cantar a grito pelado!`,
-          `¡A sus órdenes, mi comandante del ritmo! Desplegando ${target} para alegrarte el día.`,
-          `¡Temazo legendario a la vista! Poniendo ${target} con toda la buena vibra.`,
-          `¡Marchando esa joya: ${target}! Si te sabes la letra, ¡te toca cantarla entera!`,
-          `¡Eso sí que es música con ritmo y salero! Sonando fuerte ${target}.`,
-          `¡Petición concedida con una sonrisa! A disfrutar al máximo de ${target}.`,
-          `¡Suelten los decibelios, que aquí llega ${target} para poner esto en órbita!`,
-          `¡Dale volumen y pásala en grande! Arrancando con ${target}.`,
-          `¡Preparando los tímpanos para una dosis de felicidad pura con ${target}!`,
-          `¡Así se viaja con estilo! Disfruta a todo pulmón de ${target}.`,
-          `¡Alegría pura para el cuerpo! Poniéndote ${target} ahora mismo.`,
-          `¡Qué gran elección! Aquí tienes ${target} para ponerle fiesta al momento.`
-        ],
-        directa: [
-          `¡Oído! Marchando ${target} con toda la energía.`,
-          `¡Reproduciendo ${target}! A darle ritmo.`,
-          `¡Temazo listo! Sonando ${target} en altavoces.`,
-          `¡En marcha con ${target}!`,
-          `¡Petición en marcha: ${target}!`,
-          `¡Marchando la petición: ${target}!`,
-          `¡Iniciando ${target} en altavoces con fuerza!`,
-          `¡Sonando ${target} para ti!`
-        ],
-        formal: [
-          `Con el mayor de los gustos, iniciando la reproducción de ${target}.`,
-          `Atendiendo su excelente solicitud: deleitándonos con ${target}.`,
-          `Procesando su indicación: reproduciendo ${target}. Que disfrute la audición.`,
-          `En seguida pongo ${target} para usted con el mejor de los ánimos.`,
-          `Sintonizando la magnífica pista ${target} en el sistema.`
-        ],
-        zen: [
-          `Sintonizando ${target} en suave y hermosa armonía...`,
-          `Dejando fluir ${target} para ti con serenidad.`,
-          `Disfruta de ${target} en completa calma y paz.`,
-          `Armonizando el ambiente con la bella melodía ${target}.`,
-          `Paz, buena energía y sonido al escuchar ${target}.`
-        ],
-        conductor: [
-          `¡Ruta despejada y temazo en marcha! Reproduciendo ${target}.`,
-          `¡Atendiendo petición en carretera! ${target} en altavoces.`,
-          `¡Música al volante con buena vibra! Sonando ${target}.`,
-          `¡En marcha con ${target} para devorar kilómetros!`,
-          `¡Audio confirmado en conducción: disfrutando de ${target}!`
-        ],
-        jarvis: [
-          `Petición registrada: ${target}. Nivel de entusiasmo acústico al 100%.`,
-          `Analizando espectro sonoro para ${target}. Desplegando en altavoces, señor.`,
-          `Cargando registro ${target} en el núcleo de audio. Que disfrute la sesión.`,
-          `Frecuencia óptima sintonizada para ${target}. Decibelios en línea.`
-        ],
-        copiloto_rally: [
-          `¡Acelerador a fondo, metiendo primera con el temazo ${target}!`,
-          `¡Atención en cabina, lanzado el pepinazo musical ${target}!`,
-          `¡Gas a fondo y que retumbe ${target}!`,
-          `¡Siguiente curva con todo el ritmo de ${target}!`,
-          `¡Tramo cronometrado con ${target} a tope de vueltas!`
-        ],
-        locutor_fm: [
-          `¡Y para todos los oyentes de la buena música, aquí suena ${target}!`,
-          `¡Lo pediste y aquí lo tienes en riguroso directo: ${target}!`,
-          `¡Llega con toda la potencia de las ondas a SerchTube: ${target}!`,
-          `¡Suban esos decibelios que arranca el exitazo ${target}!`,
-          `¡Atención en cabina, sonando fuerte y claro ${target}!`
-        ],
-        calida: [
-          `¡Qué excelente elección! Disfruta muchísimo de ${target}.`,
-          `Poniendo ${target} con todo el cariño y la mejor sonrisa para ti.`,
-          `Marchando ${target} para acompañarte en este gran momento.`,
-          `¡Me fascina esta canción! Aquí tienes ${target} para alegrarte el día.`,
-          `¡Listísimo! A disfrutar de ${target} con todo el corazón.`
-        ],
-        cyberpunk: [
-          `Paquete sonoro ${target} inyectado al bus de audio a máxima potencia.`,
-          `Sincronizando bus neural para la pista ${target}. Frecuencia lista.`,
-          `Ejecutando rutina de audio en alta fidelidad: ${target}.`,
-          `Señal de sintetizadores y neón establecida: ${target}.`
-        ]
-      },
-      pause: {
-        animada: [
-          `¡Pausa al canto! Respira hondo que enseguida volvemos a la carga.`,
-          `¡Frenazo musical! Aquí te guardo el sitio, avisa cuando quieras marcha.`,
-          `¡Música congelada! No te vayas lejos, que la fiesta sigue cuando digas.`,
-          `¡Pausa técnica de campeonato! Descanso merecido para los tímpanos.`,
-          `¡Silenciador al canto! Quédate tranquilo que aquí te espero listo para continuar.`,
-          `¡Paramos un segundito! Aprovecha para tomar aire o saludar al copiloto.`
-        ],
-        directa: [
-          `¡Pausado! Música en espera.`,
-          `Pausa lista, aquí te espero.`,
-          `Reproducción en pausa. Dejamos en reposo ${target}.`,
-          `¡Pausado al instante!`
-        ],
-        formal: [
-          `He pausado la reproducción de ${target} para usted.`,
-          `Audio en pausa respetando su indicación.`,
-          `Suspendiendo la reproducción momentáneamente. Aquí le espero.`
-        ],
-        zen: [
-          `Música ${target} en sereno y tranquilo reposo...`,
-          `Silencio armónico en curso. Respira con calma.`,
-          `Un respiro de tranquilidad para renovar la mente.`
-        ],
-        conductor: [
-          `Pausado en carretera sin distracciones.`,
-          `${target} en pausa al volante. Ojos al frente.`,
-          `Deteniendo reproducción en ruta para mayor comodidad.`
-        ],
-        jarvis: [
-          `Protocolo de audio en pausa para ${target}, señor.`,
-          `Pausando flujo sonoro. Esperando su confirmación para reactivar.`,
-          `Estado de reproducción: temporalmente suspendido.`
-        ],
-        copiloto_rally: [
-          `¡Freno de mano puesto! Pausando ${target}.`,
-          `¡Entrando a boxes! Música en pausa en cabina.`,
-          `¡Parada técnica de audio en plena curva!`
-        ],
-        locutor_fm: [
-          `¡Hacemos una breve pausa publicitaria imaginaria con ${target}!`,
-          `¡Pausa en las ondas de SerchTube! No cambies de dial que volvemos ya.`,
-          `Deteniendo la emisión un segundo, ¡enseguida volvemos al aire!`
-        ],
-        calida: [
-          `Pausando ${target} con mucho gusto, aquí te espero cuando quieras continuar.`,
-          `Pausado para ti, tómate todo el tiempo que necesites.`,
-          `Música en pausa con una sonrisa, lista para cuando regreses.`
-        ],
-        cyberpunk: [
-          `Flujo de datos pausado para ${target}.`,
-          `Proceso de sonido retenido en el buffer de red.`,
-          `Señal en standby esperando reactivación.`
-        ]
-      },
-      resume: {
-        animada: [
-          `¡Se acabó la espera, vuelve el fiestón! ¡A romper la pista!`,
-          `¡De nuevo a la carga! ¡Que no decaiga ese ánimo nunca!`,
-          `¡Reanudando el ritmo! ¡A gozarla como se merece!`,
-          `¡Volvemos con las pilas recargadas! Dale gas a la música.`,
-          `¡Continuamos el viaje musical con toda la energía del mundo!`,
-          `¡Vuelve la alegría a los altavoces! ¡Que siga la marcha!`
-        ],
-        directa: [
-          `¡Reanudando ${target} con energía!`,
-          `¡Continuando con la música!`,
-          `¡De vuelta con ${target} a todo ritmo!`,
-          `¡Música en marcha otra vez!`
-        ],
-        formal: [
-          `Reanudando la reproducción de ${target} con el mayor placer.`,
-          `Continuando con su selecta lista de reproducción.`,
-          `Restaurando la señal de audio para su deleite.`
-        ],
-        zen: [
-          `Fluyendo de nuevo con ${target} en pura armonía.`,
-          `Melodía reanudada suavemente en el ambiente.`,
-          `Volviendo a la música con paz y alegría.`
-        ],
-        conductor: [
-          `Reanudando ${target} con el copiloto a bordo.`,
-          `Música de vuelta en ruta, buen viaje al volante.`,
-          `Reanudado en carretera con total seguridad.`
-        ],
-        jarvis: [
-          `Reanudando transmisión de ${target}. Sistemas sonoros al 100%.`,
-          `Señal de audio reactivada en la consola, señor.`,
-          `Consola de sonido en línea y operando.`
-        ],
-        copiloto_rally: [
-          `¡Bandera verde! ¡Gas a fondo con ${target}!`,
-          `¡Aceleramos de nuevo con ${target} en los altavoces!`,
-          `¡Reanudamos la carrera musical a toda potencia!`
-        ],
-        locutor_fm: [
-          `¡Regresamos a las ondas con la potencia de ${target}!`,
-          `¡Volvemos al ritmo en directo sin parar ni un segundo!`,
-          `¡Sintonía de vuelta a toda marcha en SerchTube!`
-        ],
-        calida: [
-          `¡Qué alegría volver a escuchar ${target}!`,
-          `Reanudando tu música para alegrarte el día con cariño.`,
-          `¡Seguimos escuchando juntos con una sonrisa!`
-        ],
-        cyberpunk: [
-          `Señal de audio reconectada para ${target}.`,
-          `Flujo neural activo a máxima frecuencia.`,
-          `Transmisión acústica restaurada.`
-        ]
-      },
-      next: {
-        animada: [
-          `¡Pista despachada! A ver qué joyita te tengo preparada ahora...`,
-          `¡Siguiente temazo en camino, agárrate que vienen curvas y mucho ritmo!`,
-          `¡Cambiando de tercio! A ver con qué temazo te sorprendo ahora.`,
-          `¡Saltando de canción! El que no salte no tiene ritmo, ¡vamos con la siguiente!`,
-          `¡Fuera la anterior, bienvenido el siguiente bombazo musical!`,
-          `¡Avanzando de pista con alegría y mucho swing!`
-        ],
-        directa: [
-          `¡Pasando al siguiente temazo!`,
-          `¡Avanzando de pista con energía!`,
-          `¡Siguiente canción en camino!`,
-          `¡Pista siguiente lista!`
-        ],
-        formal: [
-          `Avanzando con distinción a la siguiente pista de la lista.`,
-          `Cargando la próxima pieza musical para su deleite.`,
-          `Pasando a la siguiente composición con gusto.`
-        ],
-        zen: [
-          `Siguiente melodía en el flujo armónico.`,
-          `Transición suave hacia la siguiente pista de audio.`,
-          `Fluyendo hacia el próximo compás musical.`
-        ],
-        conductor: [
-          `Pasando pista al volante sin distracciones.`,
-          `Siguiente canción lista en carretera.`,
-          `Avanzando tema con la ruta despejada.`
-        ],
-        jarvis: [
-          `Cargando el siguiente registro del catálogo musical.`,
-          `Transicionando a la subsecuente pista de audio, señor.`,
-          `Ejecutando secuencia posterior con éxito.`
-        ],
-        copiloto_rally: [
-          `¡Siguiente curva, siguiente temazo a fondo!`,
-          `¡Cambio de marcha y nueva pista a toda máquina!`,
-          `¡Adelantando a la siguiente pista en carrera!`
-        ],
-        locutor_fm: [
-          `¡Y en la sintonía de SerchTube, damos paso al siguiente bombazo!`,
-          `¡Avanzamos con más éxitos en directo para todos ustedes!`,
-          `¡Saltamos al siguiente temazo en cabina con toda la vibra!`
-        ],
-        calida: [
-          `Pasando a la siguiente canción con mucho cariño para ti.`,
-          `¡A ver qué bonito tema nos toca disfrutar ahora!`,
-          `Cambiando a la siguiente melodía para alegrarte el rato.`
-        ],
-        cyberpunk: [
-          `Saltando al siguiente nodo sonoro de la red.`,
-          `Cargando nuevo bloque acústico en memoria.`,
-          `Pista subsiguiente encolada en el bus.`
-        ]
-      },
-      previous: {
-        animada: [
-          `¡Rebobinando! Ese tema estaba tan bueno que había que escucharlo otra vez.`,
-          `¡Volviendo atrás en el tiempo! Las buenas canciones merecen doble ración.`,
-          `¡Marcha atrás concedida! De vuelta a disfrutar ese temazo.`,
-          `¡Esa canción merecía una segunda oportunidad! Aquí la tienes de nuevo con alegría.`
-        ],
-        directa: [
-          `¡Volviendo a la canción anterior!`,
-          `¡Retrocediendo pista con energía!`,
-          `¡De vuelta al tema anterior!`
-        ],
-        formal: [
-          `Regresando con gusto a la pista anterior.`,
-          `Repitiendo la selecta composición previa para usted.`
-        ],
-        zen: [
-          `Retornando con serenidad a la melodía previa.`,
-          `Regresando en calma al tema anterior.`
-        ],
-        conductor: [
-          `Retrocediendo pista en carretera con seguridad.`,
-          `Canción anterior al volante lista.`
-        ],
-        jarvis: [
-          `Recuperando registro previo del sistema acústico.`,
-          `Retornando a la pista anterior, señor.`
-        ],
-        copiloto_rally: [
-          `¡Rebobinando tramo, volvemos al temazo anterior a fondo!`,
-          `¡Trazada previa reactivada en los altavoces!`
-        ],
-        locutor_fm: [
-          `¡Volvemos a escuchar ese gran clásico en las ondas!`,
-          `¡Retrocedemos un tema para complacer a los oyentes!`
-        ],
-        calida: [
-          `Volviendo a la canción anterior con mucho gusto para ti.`,
-          `Regresamos al tema de antes con una sonrisa.`
-        ],
-        cyberpunk: [
-          `Retornando al paquete de datos acústicos previo.`,
-          `Restaurando nodo sonoro anterior en la terminal.`
-        ]
-      },
-      volume: {
-        animada: [
-          `¡Volumen colocado exactamente en nivel ${vol}! ¡Nivel impecable para disfrutar!`,
-          `¡Sonido ajustado al nivel ${vol}! Listo para seguir con toda la vibra.`,
-          `¡A sus órdenes! Volumen en el ${vol}, ¡a gozarla sin medida!`
-        ],
-        directa: [
-          `¡Volumen en nivel ${vol}!`,
-          `¡Nivel de sonido en ${vol}!`,
-          `¡Volumen al ${vol}!`
-        ],
-        formal: [
-          `Nivel de volumen ajustado cordialmente al ${vol}.`,
-          `Volumen configurado exactamente en el nivel ${vol}.`
-        ],
-        zen: [
-          `Volumen sereno ajustado al armonioso nivel ${vol}.`,
-          `Intensidad equilibrada fijada en ${vol}.`
-        ],
-        conductor: [
-          `Volumen en nivel ${vol} al volante sin distracciones.`,
-          `Sonido ajustado a ${vol} en ruta despejada.`
-        ],
-        jarvis: [
-          `Amplitud de salida acústica calibrada al nivel ${vol}, señor.`,
-          `Parámetro de volumen fijado en ${vol}.`
-        ],
-        copiloto_rally: [
-          `¡Potencia de audio al nivel ${vol} para no perder el ritmo!`,
-          `¡Volumen fijado en ${vol} a toda máquina!`
-        ],
-        locutor_fm: [
-          `¡Subimos la potencia de la emisora al nivel ${vol}!`,
-          `¡Ajustando el sonido estéreo al nivel ${vol}!`
-        ],
-        calida: [
-          `Ajusté el volumen al nivel ${vol} con mucho cariño para ti.`,
-          `Volumen listo en nivel ${vol}, para que lo disfrutes a gusto.`
-        ],
-        cyberpunk: [
-          `Index de salida fijado en ${vol}.`,
-          `Ganancia reconfigurada a nivel ${vol} en el bus neural.`
-        ]
-      },
-      eq: {
-        animada: [
-          `¡Ecualizador en modo ${preset}! ¡Ahora sí que va a retumbar con estilo!`,
-          `¡Perfil de sonido ${preset} activado! ¡A gozar de cada nota musical!`,
-          `¡Filtros ${preset} listos! Que empiece el festival acústico.`
-        ],
-        directa: [
-          `¡Ecualizador en modo ${preset}!`,
-          `¡Perfil de sonido ${preset} activado!`
-        ],
-        formal: [
-          `Configurado con esmero el perfil de ecualización ${preset}.`,
-          `Filtros de sonido ajustados con precisión al modo ${preset}.`
-        ],
-        zen: [
-          `Sintonía armónica en modo ${preset} para el alma.`,
-          `Sonido equilibrado en ${preset} para una escucha pacífica.`
-        ],
-        conductor: [
-          `Perfil de audio ${preset} activo en carretera.`,
-          `Ajuste sonoro ${preset} listo al volante.`
-        ],
-        jarvis: [
-          `DSP reconfigurado al perfil ${preset} con exactitud milimétrica.`,
-          `Filtros acústicos alineados en modo ${preset}, señor.`
-        ],
-        copiloto_rally: [
-          `¡Curva de ecualización ${preset} en pista a fondo!`,
-          `¡Modo ${preset} retumbando en el chasis del bólido!`
-        ],
-        locutor_fm: [
-          `¡Sonando con todo el estilo y dinamismo de ${preset}!`,
-          `¡Ajustamos el ecualizador a modo ${preset} en la mesa de mezclas!`
-        ],
-        calida: [
-          `Puse el ecualizador en modo ${preset} con gusto para ti.`,
-          `Sonido listo en perfil ${preset}, ¡espero que te encante cómo suena!`
-        ],
-        cyberpunk: [
-          `Filtro DSP ${preset} cargado en el procesador neural.`,
-          `Perfil de señal ${preset} compilado en tiempo real.`
-        ]
-      },
-      screensaver: {
-        animada: [
-          `¡Activando protector de pantalla para descansar la vista! Que la música siga volando.`,
-          `¡Luces fuera, sonido dentro! Modo OLED activo para tu relax visual.`,
-          `¡A descansar los ojitos! Aquí te cuido la fiesta mientras disfrutas del reposo.`
-        ],
-        directa: [
-          `¡Activando protector de pantalla!`,
-          `¡Modo pantalla OLED activo!`
-        ],
-        formal: [
-          `Iniciando protector de pantalla de descanso para usted.`,
-          `Activando modo de reposo visual con cortesía.`
-        ],
-        zen: [
-          `Protector visual zen activado en serena oscuridad.`,
-          `Descanso sereno en pantalla mientras la música fluye.`
-        ],
-        conductor: [
-          `Protector de pantalla activado en carretera para evitar reflejos.`,
-          `Vista nocturna limpia al volante.`
-        ],
-        jarvis: [
-          `Iniciando protector térmico de pantalla OLED, señor.`,
-          `Modo bajo consumo desplegado en el monitor.`
-        ],
-        copiloto_rally: [
-          `¡Modo descanso visual desplegado a toda velocidad!`,
-          `¡Luces fuera, protector activo en cabina!`
-        ],
-        locutor_fm: [
-          `¡Entramos en modo protector de pantalla en SerchTube Radio!`,
-          `¡Descanso visual en marcha para los oyentes nocturnos!`
-        ],
-        calida: [
-          `Activando el protector para que descanses la vista con tranquilidad.`,
-          `Listo, protector puesto con mucho cariño.`
-        ],
-        cyberpunk: [
-          `Capa protectora OLED desplegada en la terminal.`,
-          `Modo sigilo visual activado en pantalla.`
-        ]
-      },
-      mute: {
-        animada: [
-          `¡Modo ninja activado! Calladito me quedo, no digo ni mu.`,
-          `¡Mute al canto! Silencio total hasta que me pidas más fiesta.`,
-          `¡Audio en mudo! Calladito como estatua de cera.`,
-          `¡Silencio sepulcral concedido! Me hago el dormido hasta tu orden.`
-        ],
-        directa: [
-          `¡Audio silenciado!`,
-          `¡Modo silencio activo!`
-        ],
-        formal: [
-          `Audio silenciado correctamente a su solicitud.`,
-          `Silencio de sistema establecido.`
-        ],
-        zen: [
-          `Paz en silencio absoluto.`,
-          `Pausa sonora armónica.`
-        ],
-        conductor: [
-          `Silenciado al volante para máxima concentración.`,
-          `Sin audio en ruta.`
-        ],
-        jarvis: [
-          `Silenciamiento maestro activo en la consola central.`,
-          `Salida de audio a cero decibelios, señor.`
-        ],
-        copiloto_rally: [
-          `¡Mute activado en cabina!`,
-          `¡Silencio en pista!`
-        ],
-        locutor_fm: [
-          `¡Entrando en silencio de radio por un momento!`,
-          `¡Mute en cabina de emisión!`
-        ],
-        calida: [
-          `Audio silenciado con gusto, avísame cuando quieras que regrese el sonido.`,
-          `Listo, todo en silencio para tu tranquilidad.`
-        ],
-        cyberpunk: [
-          `Canal mutado en la red.`,
-          `Cero decibelios en el bus acústico.`
-        ]
-      },
-      unmute: {
-        animada: [
-          `¡Sonido de vuelta! ¡Se rompió el silencio, que viva la fiesta!`,
-          `¡Reactivando altavoces! ¡Que fluya de nuevo la energía y la buena música!`,
-          `¡De vuelta al aire! Aquí volvemos con toda la potencia para gozar.`
-        ],
-        directa: [
-          `¡Sonido reactivado con energía!`,
-          `¡Audio encendido de nuevo!`
-        ],
-        formal: [
-          `Audio reactivado cordialmente para su disfrute.`,
-          `Sonido restaurado en el sistema.`
-        ],
-        zen: [
-          `Sonido de vuelta fluyendo en hermosa armonía.`,
-          `Flujo sonoro reactivado con serenidad.`
-        ],
-        conductor: [
-          `Audio reactivado en carretera con buena visibilidad.`,
-          `Sonido activo en el habitáculo.`
-        ],
-        jarvis: [
-          `Compuertas de audio reabiertas, señor.`,
-          `Señal acústica restaurada al 100%.`
-        ],
-        copiloto_rally: [
-          `¡Sonido de vuelta a tope de decibelios!`,
-          `¡Audio activo y marcha metida!`
-        ],
-        locutor_fm: [
-          `¡De vuelta al aire con todo el sonido estéreo!`,
-          `¡Reactivando potencia sonora en directo!`
-        ],
-        calida: [
-          `¡Qué bueno tener el sonido de vuelta! A seguir disfrutando.`,
-          `¡Sonido restaurado con una gran sonrisa para ti!`
-        ],
-        cyberpunk: [
-          `Transmisión de datos acústicos reanudada.`,
-          `Audio online en la matriz.`
-        ]
-      },
-      fullscreen_on: {
-        animada: [
-          `¡Pantalla completa activada! ¡Todo el espectáculo a pantalla gigante!`,
-          `¡A pantalla completa! Que no se escape ningún detalle visual para disfrutarlo.`
-        ],
-        directa: [
-          `¡Pantalla completa activada!`,
-          `¡Modo pantalla completa en marcha!`,
-          `¡Pantalla completa lista!`
-        ],
-        formal: [
-          `Activando modo de pantalla completa para su mayor confort.`,
-          `Pantalla completa configurada con éxito.`
-        ],
-        zen: [
-          `Vista expandida en pantalla completa y serena amplitud.`,
-          `Espacio amplio para deleitarse con el sonido.`
-        ],
-        conductor: [
-          `Pantalla completa en marcha al volante con máxima visibilidad.`,
-          `Modo completo activo en el salpicadero.`
-        ],
-        jarvis: [
-          `Maximizando interfaz a pantalla completa, señor.`,
-          `Resolución extendida desplegada en el monitor.`
-        ],
-        copiloto_rally: [
-          `¡Pantalla completa a fondo en el bólido!`,
-          `¡Todo el panel de instrumentos desplegado!`
-        ],
-        locutor_fm: [
-          `¡Expandimos la vista a pantalla completa en SerchTube!`,
-          `¡Todo el espectáculo en pantalla completa para los oyentes!`
-        ],
-        calida: [
-          `¡Pantalla completa activada para que lo disfrutes mucho mejor!`,
-          `Listo, pantalla completa con mucho gusto para ti.`
-        ],
-        cyberpunk: [
-          `Modo fullscreen renderizado en el mainframe.`,
-          `Capa visual expandida a bordes de pantalla.`
-        ]
-      },
-      fullscreen_off: {
-        animada: [
-          `¡Volvemos a vista compacta! Todo bajo control en la cabina.`,
-          `¡Pantalla normal lista para seguir interactuando con alegría!`
-        ],
-        directa: [
-          `¡Saliendo de pantalla completa!`,
-          `¡Pantalla estándar restaurada!`,
-          `¡Modo normal listo!`
-        ],
-        formal: [
-          `Saliendo del modo de pantalla completa con cortesía.`,
-          `Restaurando el tamaño habitual de pantalla.`
-        ],
-        zen: [
-          `Volviendo con tranquilidad a la vista normal.`,
-          `Pantalla reducida en calma.`
-        ],
-        conductor: [
-          `Pantalla normal en carretera con control total.`,
-          `Modo estándar activo al volante.`
-        ],
-        jarvis: [
-          `Saliendo de pantalla completa, restaurando viewport estándar.`,
-          `Resolución base restablecida, señor.`
-        ],
-        copiloto_rally: [
-          `¡Volvemos a vista de cabina estándar!`,
-          `¡Pantalla reducida en marcha!`
-        ],
-        locutor_fm: [
-          `¡Volvemos al tamaño normal en las ondas de SerchTube!`,
-          `¡Pantalla reducida pero con la misma energía!`
-        ],
-        calida: [
-          `Saliendo de pantalla completa con gusto para ti.`,
-          `Listo, pantalla en tamaño normal.`
-        ],
-        cyberpunk: [
-          `Modo fullscreen desactivado en el bus visual.`,
-          `Viewport estandarizado en la terminal.`
-        ]
-      },
-      shutdown_scheduled: {
-        animada: [
-          `¡Oído cocina! Apagado automático programado para las ${params.target || 'la hora indicada'}. ¡A descansar a pierna suelta!`,
-          `¡Listo! La PC se apagará automáticamente a las ${params.target || 'la hora fijada'}. ¡Buenas noches por adelantado!`,
-          `¡Comando recibido! A las ${params.target || 'la hora indicada'} apagamos todo el equipo. ¡Que sueñes con los angelitos!`
-        ],
-        directa: [
-          `¡Auto-apagado de PC programado para las ${params.target || 'la hora indicada'}!`,
-          `¡Apagado automático establecido a las ${params.target || 'la hora fijada'}!`
-        ],
-        formal: [
-          `He programado con éxito el apagado del ordenador para las ${params.target || 'la hora solicitada'}.`,
-          `Secuencia de apagado automático agendada para las ${params.target || 'la hora indicada'}.`
-        ],
-        zen: [
-          `Apagado automático programado a las ${params.target || 'la hora indicada'} en completa serenidad.`,
-          `El sistema descansará en calma a las ${params.target || 'la hora fijada'}.`
-        ],
-        conductor: [
-          `Apagado automático programado para las ${params.target || 'la hora fijada'}.`,
-          `Hora de fin de viaje establecida a las ${params.target || 'la hora indicada'}.`
-        ],
-        jarvis: [
-          `Protocolo de apagado programado para las ${params.target || 'la hora fijada'}. Sistemas en conteo, señor.`,
-          `Secuencia de desconexión del host fijada para las ${params.target || 'la hora indicada'}.`
-        ],
-        copiloto_rally: [
-          `¡Apagado automático de motor y cabina a las ${params.target || 'la hora indicada'}!`,
-          `¡Parada total del bólido programada para las ${params.target || 'la hora fijada'}!`
-        ],
-        locutor_fm: [
-          `¡Cerramos emisión y apagamos la PC a las ${params.target || 'la hora indicada'}!`,
-          `¡Apagado programado en SerchTube Radio para las ${params.target || 'la hora fijada'}!`
-        ],
-        calida: [
-          `Con mucho gusto, he programado el apagado de tu PC para las ${params.target || 'la hora indicada'}. ¡Que descanses de maravilla!`,
-          `Listo, la computadora se apagará a las ${params.target || 'la hora fijada'} para que duermas tranquilo.`
-        ],
-        cyberpunk: [
-          `Rutina de shutdown del host programada para las ${params.target || 'la hora indicada'}.`,
-          `Contador de desconexión neural fijado a las ${params.target || 'la hora fijada'}.`
-        ]
-      },
-      shutdown_cancelled: {
-        animada: [
-          `¡Cancelado! Anulamos el apagado automático de la PC. ¡Seguimos con todo el ritmo!`,
-          `¡Canceladísimo! La PC se queda encendida para seguir disfrutando.`
-        ],
-        directa: [
-          `¡Apagado automático de PC cancelado!`,
-          `¡Orden de apagado anulada!`
-        ],
-        formal: [
-          `El apagado programado de la computadora ha sido cancelado con éxito.`,
-          `Orden de desconexión del sistema cancelada.`
-        ],
-        zen: [
-          `Apagado cancelado en serenidad. La música y el sistema continúan.`,
-          `Cancelación confirmada con calma.`
-        ],
-        conductor: [
-          `Apagado automático cancelado en ruta.`,
-          `Sin apagado programado en el vehículo.`
-        ],
-        jarvis: [
-          `Secuencia de apagado abortada, señor. La consola permanecerá activa.`,
-          `Orden de desconexión del host cancelada.`
-        ],
-        copiloto_rally: [
-          `¡Bandera verde! ¡Cancelado el apagado, seguimos a fondo!`,
-          `¡Anulado el apagado de la máquina!`
-        ],
-        locutor_fm: [
-          `¡Cancelamos el apagado, seguimos en el aire con SerchTube!`,
-          `¡No cerramos emisión, continuamos con la música!`
-        ],
-        calida: [
-          `He cancelado el apagado automático para ti. ¡Aquí seguimos acompañándote!`,
-          `Listo, cancelé el apagado con una sonrisa.`
-        ],
-        cyberpunk: [
-          `Comando de shutdown abortado. Mainframe online.`,
-          `Rutina de apagado cancelada en el buffer.`
-        ]
-      },
-      shutdown_now: {
-        animada: [
-          `¡Iniciando apagado de la PC! ¡Hasta mañana y que descanses un montón!`,
-          `¡Apagando la computadora ahora mismo! ¡Que pases muy buena noche!`
-        ],
-        directa: [
-          `¡Apagando la PC ahora!`,
-          `¡Iniciando secuencia de apagado del equipo!`
-        ],
-        formal: [
-          `Procediendo con el apagado inmediato del ordenador. Que tenga un buen descanso.`,
-          `Iniciando apagado del sistema.`
-        ],
-        zen: [
-          `Apagando la PC en suave y completa paz. Buenas noches...`,
-          `El sistema descansa en serenidad.`
-        ],
-        conductor: [
-          `Apagando sistemas al finalizar el trayecto.`,
-          `Cerrando habitáculo y apagando PC.`
-        ],
-        jarvis: [
-          `Iniciando desconexión completa del host, señor. Hasta pronto.`,
-          `Apagando sistemas centrales.`
-        ],
-        copiloto_rally: [
-          `¡Apagando motor y cabina en boxes! ¡Hasta la próxima carrera!`,
-          `¡Cierre de etapa, apagando el equipo!`
-        ],
-        locutor_fm: [
-          `¡Despedimos la emisión por hoy! Apagando la PC, ¡hasta la próxima sintonía!`,
-          `¡Apagando equipo en cabina de radio!`
-        ],
-        calida: [
-          `Apagando la PC con mucho cariño. ¡Que tengas dulces sueños y descanses mucho!`,
-          `Buenas noches, apagando la computadora para ti.`
-        ],
-        cyberpunk: [
-          `Ejecutando poweroff en la matriz. Desconectando interfaz.`,
-          `Apagado total de terminal en curso.`
-        ]
-      }
-    });
-
-    const actionMap = feedbackMap[action] || feedbackMap['play'];
-    const variants = actionMap[personality] || actionMap['animada'] || actionMap['directa'];
-    return pickRandomOption(variants);
+    return getEnthusiasticFeedback(action, target, activePersonalities, { volume: vol, preset });
   };
 
   // Auto PC Shutdown: Cancel commands ("cancelar apagado", "no apagues la pc", "anular apagado")
@@ -3959,6 +3243,317 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || "Error validando las claves" });
+    }
+  });
+
+  // ═══ Respaldo / Exportación de ajustes (para dejar otra PC idéntica) ═══
+  // Guarda en la carpeta de Descargas (o la que elija el usuario) un JSON con:
+  //  - todos los ajustes del navegador (localStorage serchtube_*)
+  //  - el .env del proyecto (claves API de Gemini / ElevenLabs)
+  //  - preferencias locales del servidor (prioridad de micrófono)
+  const SETTINGS_BACKUP_KIND = "serchtube-settings-backup";
+  const SETTINGS_BACKUP_VERSION = 1;
+  const SERVER_ENV_PATH = path.join(process.cwd(), ".env");
+
+  function getDefaultBackupDir(): string {
+    const downloads = path.join(os.homedir(), "Downloads");
+    try {
+      if (!fs.existsSync(downloads)) fs.mkdirSync(downloads, { recursive: true });
+      if (fs.statSync(downloads).isDirectory()) return downloads;
+    } catch (_) {}
+    return os.homedir();
+  }
+
+  function backupTimestamp(d: Date = new Date()): string {
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
+  function parseEnvContent(content: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const rawLine of String(content || "").split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq <= 0) continue;
+      const name = line.slice(0, eq).trim().replace(/^export\s+/, "");
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+      let value = line.slice(eq + 1).trim();
+      if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+        value = value.slice(1, -1);
+      }
+      out[name] = value;
+    }
+    return out;
+  }
+
+  /** Ejecuta un script de PowerShell sin pasar por cmd.exe (evita problemas de comillas). */
+  function runPowerShellCapture(script: string, timeoutMs = 180000): Promise<{ code: number | null; stdout: string; stderr: string }> {
+    return new Promise((resolve) => {
+      let child: any;
+      try {
+        child = spawn("powershell.exe", ["-NoProfile", "-STA", "-Command", script], { windowsHide: false });
+      } catch (err: any) {
+        resolve({ code: -1, stdout: "", stderr: err?.message || String(err) });
+        return;
+      }
+      let stdout = "";
+      let stderr = "";
+      let finished = false;
+      const done = (code: number | null) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr });
+      };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch (_) {}
+        done(-1);
+      }, timeoutMs);
+      child.stdout?.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+      child.stderr?.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
+      child.on("error", (err: any) => { stderr += err?.message || String(err); done(-1); });
+      child.on("close", (code: number | null) => done(code));
+    });
+  }
+
+  /** Información para la interfaz: carpeta por defecto y claves detectadas (sin mostrar valores). */
+  app.get("/api/settings/export-info", (_req, res) => {
+    let envKeys: string[] = [];
+    try { envKeys = Object.keys(parseEnvContent(fs.readFileSync(SERVER_ENV_PATH, "utf8"))); } catch (_) {}
+    res.json({
+      defaultDirectory: getDefaultBackupDir(),
+      envKeys,
+      geminiKeys: geminiTtsKeys.length,
+      elevenKeys: elevenLabsKeys.length
+    });
+  });
+
+  /** Abre el selector nativo de carpetas de Windows y devuelve la ruta elegida. */
+  app.post("/api/settings/export/pick-folder", async (req, res) => {
+    if (process.platform !== "win32") {
+      return res.status(400).json({ error: "El selector de carpetas solo está disponible en Windows. Escribe la ruta manualmente." });
+    }
+    const initial = typeof req.body?.initial === "string" ? req.body.initial.trim() : "";
+    const initialPS = initial && fs.existsSync(initial)
+      ? `$dlg.SelectedPath = '${initial.replace(/'/g, "''")}';`
+      : "";
+    const script = [
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
+      "Add-Type -AssemblyName System.Windows.Forms;",
+      "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog;",
+      "$dlg.Description = 'Selecciona la carpeta para guardar el respaldo de SerchTube';",
+      "$dlg.ShowNewFolderButton = $true;",
+      initialPS,
+      "if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }"
+    ].join(" ");
+    try {
+      const r = await runPowerShellCapture(script);
+      const selected = (r.stdout || "").trim().replace(/\r/g, "").replace(/\n+$/g, "");
+      if (selected) return res.json({ ok: true, directory: selected });
+      if ((r.stderr || "").trim()) {
+        return res.status(500).json({ error: "No se pudo abrir el selector de carpetas. Escribe la ruta manualmente." });
+      }
+      // Sin salida = el usuario canceló el diálogo.
+      return res.json({ ok: false, cancelled: true });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "No se pudo abrir el selector de carpetas" });
+    }
+  });
+
+  /** Crea el archivo de respaldo con todos los ajustes. */
+  app.post("/api/settings/export", (req, res) => {
+    try {
+      const input = req.body || {};
+      const incomingLocal = input.localStorage && typeof input.localStorage === "object" && !Array.isArray(input.localStorage)
+        ? input.localStorage
+        : {};
+      const localStorageSnapshot: Record<string, string> = {};
+      for (const [key, value] of Object.entries(incomingLocal)) {
+        if (!/^serchtube_[a-z0-9_]+$/i.test(key)) continue;
+        if (key === "serchtube_instance_claim") continue;
+        if (typeof value !== "string") continue;
+        localStorageSnapshot[key] = value.length > 5_000_000 ? value.slice(0, 5_000_000) : value;
+      }
+
+      const requestedDir = typeof input.directory === "string"
+        ? input.directory.trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1")
+        : "";
+      let dir: string;
+      let usedDefaultDir = false;
+      if (!requestedDir) {
+        dir = getDefaultBackupDir();
+        usedDefaultDir = true;
+      } else {
+        dir = requestedDir.startsWith("~") ? path.join(os.homedir(), requestedDir.slice(1)) : requestedDir;
+        if (!path.isAbsolute(dir)) dir = path.resolve(os.homedir(), dir);
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+          return res.status(400).json({ error: `La carpeta no existe: ${dir}` });
+        }
+      }
+
+      // .env (claves API)
+      let envRaw = "";
+      try { envRaw = fs.readFileSync(SERVER_ENV_PATH, "utf8"); } catch (_) {}
+      const envParsed = parseEnvContent(envRaw);
+
+      // Preferencias de runtime del servidor
+      let micPriority: any = null;
+      try { micPriority = JSON.parse(fs.readFileSync(micPolicyFile, "utf8")); } catch (_) {}
+
+      const exportedAt = new Date();
+      const backup = {
+        app: "SerchTube Music PC",
+        kind: SETTINGS_BACKUP_KIND,
+        formatVersion: SETTINGS_BACKUP_VERSION,
+        exportedAt: exportedAt.toISOString(),
+        source: {
+          hostname: os.hostname(),
+          platform: process.platform,
+          envKeys: Object.keys(envParsed)
+        },
+        localStorage: localStorageSnapshot,
+        server: {
+          envRaw,
+          env: envParsed,
+          runtime: { micPriority }
+        }
+      };
+      const json = JSON.stringify(backup, null, 2);
+
+      const stamp = backupTimestamp(exportedAt);
+      let fileName = `serchtube-respaldo-${stamp}.json`;
+      let filePath = path.join(dir, fileName);
+      for (let n = 2; fs.existsSync(filePath) && n < 100; n++) {
+        fileName = `serchtube-respaldo-${stamp}-${n}.json`;
+        filePath = path.join(dir, fileName);
+      }
+      fs.writeFileSync(filePath, json, { encoding: "utf8", mode: 0o600 });
+
+      const includesApiKeys = /^(?:GEMINI_API_KEYS?|GOOGLE_API_KEY|ELEVENLABS_API_KEYS?)\s*=\s*\S+/m.test(envRaw);
+      const includesYouTubeProfile = Object.prototype.hasOwnProperty.call(localStorageSnapshot, "serchtube_google_account_v3");
+
+      res.json({
+        ok: true,
+        path: filePath,
+        directory: dir,
+        fileName,
+        bytes: Buffer.byteLength(json, "utf8"),
+        exportedAt: backup.exportedAt,
+        localStorageKeys: Object.keys(localStorageSnapshot),
+        envKeys: Object.keys(envParsed),
+        includesApiKeys,
+        includesYouTubeProfile,
+        usedDefaultDir
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "No se pudo crear el respaldo de ajustes" });
+    }
+  });
+
+  /** Restaura en el servidor el .env y las preferencias locales de un respaldo. */
+  app.post("/api/settings/import", (req, res) => {
+    try {
+      const backup = req.body?.backup ?? req.body;
+      if (!backup || backup.kind !== SETTINGS_BACKUP_KIND) {
+        return res.status(400).json({ error: "El archivo no es un respaldo válido de SerchTube" });
+      }
+      if (Number(backup.formatVersion) > SETTINGS_BACKUP_VERSION) {
+        return res.status(400).json({ error: "El respaldo fue creado por una versión más nueva de SerchTube" });
+      }
+
+      const serverPart = backup.server && typeof backup.server === "object" && !Array.isArray(backup.server) ? backup.server : {};
+      const stamp = backupTimestamp();
+
+      // 1) Construir el nuevo contenido de .env
+      let newEnvContent: string | null = null;
+      if (typeof serverPart.envRaw === "string" && serverPart.envRaw.trim()) {
+        // Respaldo completo: se reemplaza el .env por el del equipo de origen.
+        newEnvContent = serverPart.envRaw;
+      } else if (serverPart.env && typeof serverPart.env === "object" && !Array.isArray(serverPart.env)) {
+        const entries = Object.entries(serverPart.env).filter(
+          ([name, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && typeof value === "string"
+        ) as Array<[string, string]>;
+        if (entries.length > 0) {
+          let content = "";
+          try { content = fs.readFileSync(SERVER_ENV_PATH, "utf8"); } catch (_) {}
+          const setValue = (name: string, value: string) => {
+            const line = `${name}="${value.replace(/"/g, '\\"')}"`;
+            const re = new RegExp(`^${name}=.*$`, "m");
+            if (re.test(content)) content = content.replace(re, line);
+            else content = content.replace(/\s*$/, "") + (content.trim() ? "\n" : "") + line + "\n";
+          };
+          for (const [name, value] of entries) setValue(name, value);
+          newEnvContent = content;
+        }
+      }
+
+      let envWritten = false;
+      let backedUpEnvTo: string | null = null;
+      if (newEnvContent !== null) {
+        try {
+          if (fs.existsSync(SERVER_ENV_PATH)) {
+            const runtimeDir = path.join(process.cwd(), ".serchtube-runtime");
+            fs.mkdirSync(runtimeDir, { recursive: true });
+            backedUpEnvTo = path.join(runtimeDir, `env-backup-${stamp}.bak`);
+            fs.copyFileSync(SERVER_ENV_PATH, backedUpEnvTo);
+          }
+          fs.writeFileSync(SERVER_ENV_PATH, newEnvContent, "utf8");
+          envWritten = true;
+        } catch (err: any) {
+          return res.status(500).json({ error: `No se pudo escribir el archivo .env: ${err?.message || err}` });
+        }
+      }
+
+      // 2) Recargar las claves en memoria desde el .env resultante
+      let envParsed: Record<string, string> = {};
+      try { envParsed = parseEnvContent(fs.readFileSync(SERVER_ENV_PATH, "utf8")); } catch (_) {}
+      if (envWritten) {
+        const setProcessEnv = (name: string, value: string | undefined) => {
+          if (typeof value === "string") process.env[name] = value;
+          else delete process.env[name];
+        };
+        setProcessEnv("GEMINI_API_KEYS", envParsed.GEMINI_API_KEYS);
+        setProcessEnv("GEMINI_API_KEY", envParsed.GEMINI_API_KEY);
+        setProcessEnv("GOOGLE_API_KEY", envParsed.GOOGLE_API_KEY);
+        setProcessEnv("ELEVENLABS_API_KEYS", envParsed.ELEVENLABS_API_KEYS);
+        setProcessEnv("ELEVENLABS_API_KEY", envParsed.ELEVENLABS_API_KEY);
+
+        geminiTtsKeys = parseGeminiKeys(envParsed.GEMINI_API_KEYS, envParsed.GEMINI_API_KEY, envParsed.GOOGLE_API_KEY).slice(0, 10);
+        workingKeyIdx = 0;
+        geminiKeysExhausted = false;
+        geminiQuotaDeadUntil = 0;
+        geminiKeyState.clear();
+        lastGeminiTtsError = "";
+
+        elevenLabsKeys = parseElevenKeys(envParsed.ELEVENLABS_API_KEYS, envParsed.ELEVENLABS_API_KEY).slice(0, 10);
+        workingElevenIdx = 0;
+        elevenLabsQuotaExhausted = false;
+        elevenKeyState.clear();
+        lastElevenError = "";
+      }
+
+      // 3) Preferencias locales del servidor (prioridad de micrófono)
+      let micPriorityApplied: string | null = null;
+      const mp = serverPart.runtime?.micPriority;
+      if (mp && typeof mp === "object" && (mp.priority === "pc_first" || mp.priority === "satellite_first")) {
+        try {
+          fs.mkdirSync(path.dirname(micPolicyFile), { recursive: true });
+          fs.writeFileSync(micPolicyFile, JSON.stringify({ ...mp, priority: mp.priority }, null, 2), "utf8");
+          micPolicy.priority = mp.priority;
+          micPriorityApplied = mp.priority;
+        } catch (_) {}
+      }
+
+      res.json({
+        ok: true,
+        envWritten,
+        envKeys: Object.keys(envParsed),
+        backedUpEnvTo,
+        micPriority: micPriorityApplied
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "No se pudo importar el respaldo de ajustes" });
     }
   });
 

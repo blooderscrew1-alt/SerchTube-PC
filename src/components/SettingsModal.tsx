@@ -79,8 +79,15 @@ import {
   Headphones,
   Smartphone,
   LayoutGrid,
-  Rows3
+  Rows3,
+  Shuffle,
+  FolderOpen,
+  Download,
+  Upload,
+  FileJson,
+  HardDriveDownload
 } from 'lucide-react';
+import { VOICE_PERSONALITIES, getVoicePersonalityInfo, isVoicePersonality } from '../utils/voicePersonalities';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -389,6 +396,19 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 
   const [testingVoice, setTestingVoice] = useState<VoicePersonality | 'custom_browser' | 'neural' | null>(null);
   const [neuralProvider, setNeuralProvider] = useState<string>(getNeuralProvider());
+  // ─── Respaldo / Exportación de ajustes ───
+  const [backupFolder, setBackupFolder] = useState('');
+  const [backupDefaultDir, setBackupDefaultDir] = useState('');
+  const [backupServerInfo, setBackupServerInfo] = useState<{ envKeys: string[]; geminiKeys: number; elevenKeys: number } | null>(null);
+  const [backupBusy, setBackupBusy] = useState<'export' | 'pick' | 'import' | null>(null);
+  const [backupMessage, setBackupMessage] = useState<{ type: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  const [lastBackup, setLastBackup] = useState<{
+    path: string; fileName: string; bytes: number; localStorageKeys: number; envKeys: number;
+    includesApiKeys: boolean; includesYouTubeProfile: boolean;
+  } | null>(null);
+  const [backupPathCopied, setBackupPathCopied] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<{ fileName: string; backup: any; summary: string } | null>(null);
+  const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState<string>('');
   const [apiKeyStatus, setApiKeyStatus] = useState<'idle' | 'saving' | 'ok' | 'invalid' | 'error'>('idle');
   const [apiKeyQuota, setApiKeyQuota] = useState<boolean>(false);
@@ -902,90 +922,62 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const personalities: { id: VoicePersonality; title: string; desc: string; samplePhrase: string; style: string }[] = [
-    {
-      id: 'animada',
-      title: 'Alegre, Fiestera & Graciosa',
-      desc: 'Súper entusiasta, cariñosa, divertida y con chispa cómica. ¡La mejor vibra en cabina!',
-      samplePhrase: '¡Oído cocina, jefe! ¡Marchando temazo con todo el ritmo para alegrar el día!',
-      style: 'Pura Alegría y Humor'
-    },
-    {
-      id: 'directa',
-      title: 'Directa y Enérgica',
-      desc: 'Ágil y resolutiva con chispa positiva ("¡Oído! Poniéndote temazo a todo dar").',
-      samplePhrase: '¡Oído! Marchando la canción con toda la energía.',
-      style: 'Ágil y Positiva'
-    },
-    {
-      id: 'conductor',
-      title: 'Conducción Asistida',
-      desc: 'Optimizada para carretera: ágil, clara y con máxima inteligibilidad sonora.',
-      samplePhrase: 'Ruta despejada, reproduciendo lista de carretera sin distracciones.',
-      style: 'Alta claridad'
-    },
-    {
-      id: 'jarvis',
-      title: 'JARVIS Cockpit AI',
-      desc: 'Sintética, futurista y técnica con tono calmado de asistente de a bordo.',
-      samplePhrase: 'Sistemas acústicos en línea. Protocolos de audio optimizados, señor.',
-      style: 'Tecnológica / IA'
-    },
-    {
-      id: 'copiloto_rally',
-      title: 'Copiloto de Rally',
-      desc: 'Energética, rápida y dinámica para viajes en carretera y curvas rápidas.',
-      samplePhrase: '¡Curva a fondo y gas! ¡Ponemos temazo a todo volumen!',
-      style: 'Enérgica & Rápida'
-    },
-    {
-      id: 'locutor_fm',
-      title: 'Locutor de Radio FM',
-      desc: 'Entusiasta, cálida y con cadencia de estación de radio en directo.',
-      samplePhrase: '¡Estás en sintonía con SerchTube Music, sonando los grandes éxitos!',
-      style: 'Emisora FM'
-    },
-    {
-      id: 'calida',
-      title: 'Cálida y Acompañante',
-      desc: 'Amable, cercana y reconfortante para trayectos largos y viajes en solitario.',
-      samplePhrase: 'Con mucho gusto, aquí tienes tus canciones favoritas para el camino.',
-      style: 'Amigable'
-    },
-    {
-      id: 'cyberpunk',
-      title: 'Cyberpunk Synth',
-      desc: 'Cadencia grave y resonante inspirada en terminales de ciencia ficción retrofuturista.',
-      samplePhrase: 'Transmisión establecida en red neural. Canales de audio acoplados.',
-      style: 'Sci-Fi Sintético'
-    },
-    {
-      id: 'formal',
-      title: 'Formal & Cortés',
-      desc: 'Educada y detallada ("Con gusto, reproduciendo éxitos de Queen").',
-      samplePhrase: 'Procedo con la reproducción solicitada. Que tenga un trayecto placentero.',
-      style: 'Educada'
-    },
-    {
-      id: 'zen',
-      title: 'Zen & Relajación',
-      desc: 'Tono suave, sereno y pausado a baja cadencia para momentos de descanso.',
-      samplePhrase: 'Sonido en reposo. Respira hondo y disfruta de la serenidad.',
-      style: 'Meditativa'
+  // Catálogo único de personalidades (ver src/utils/voicePersonalities.ts)
+  const personalities = VOICE_PERSONALITIES;
+  const mixMode = speechConfig.personalityMixMode === true;
+  const activeMix = Array.isArray(speechConfig.personalityMix)
+    ? speechConfig.personalityMix.filter(isVoicePersonality)
+    : [];
+  const currentPersonalityInfo = getVoicePersonalityInfo(speechConfig.personality);
+
+  /** En modo normal elige una personalidad; en Modo Mezcla la suma o la quita de la lista. */
+  const handleSelectPersonality = (p: typeof personalities[0]) => {
+    if (!mixMode) {
+      onUpdateSpeechConfig({ personality: p.id });
+      return;
     }
-  ];
+    const current = activeMix.length > 0 ? activeMix : [speechConfig.personality || 'animada'];
+    const alreadyIn = current.includes(p.id);
+    if (alreadyIn) {
+      // Debe quedar siempre al menos una personalidad marcada.
+      if (current.length <= 1) return;
+      onUpdateSpeechConfig({ personalityMix: current.filter(id => id !== p.id) });
+    } else {
+      onUpdateSpeechConfig({ personalityMix: [...current, p.id] });
+    }
+  };
+
+  /** Enciende o apaga el Modo Mezcla conservando una selección coherente. */
+  const handleToggleMixMode = () => {
+    if (!mixMode) {
+      const seed = activeMix.length > 0 ? activeMix : [speechConfig.personality || 'animada'];
+      onUpdateSpeechConfig({ personalityMixMode: true, personalityMix: seed });
+    } else {
+      const chosen = activeMix.includes(speechConfig.personality)
+        ? speechConfig.personality
+        : (activeMix[0] || 'animada');
+      onUpdateSpeechConfig({ personalityMixMode: false, personality: chosen });
+    }
+  };
 
   const handleTestVoice = (p: typeof personalities[0], e: React.MouseEvent) => {
     e.stopPropagation();
     setTestingVoice(p.id);
 
-    // Temporarily update personality and speak sample
+    // Prueba la personalidad concreta (sin mezcla) para oír su muestra real.
     const speechService = SpeechService.getInstance();
-    speechService.updateConfig({ ...speechConfig, personality: p.id });
+    const previousConfig = speechService.getConfig();
+    speechService.updateConfig({ ...speechConfig, personality: p.id, personalityMixMode: false });
     speechService.speak(p.samplePhrase);
 
     setTimeout(() => {
       setTestingVoice(null);
+      // Restaurar la configuración activa tras la prueba, salvo que el usuario
+      // ya haya cambiado algo mientras tanto.
+      const current = speechService.getConfig();
+      if (current.personality === p.id && current.personalityMixMode === false) {
+        speechService.updateConfig(previousConfig);
+      }
     }, 2800);
   };
 
@@ -1039,6 +1031,198 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
       setCustomVideoSaved(true);
       setTimeout(() => setCustomVideoSaved(false), 2200);
     }
+  };
+
+  // ─── Respaldo / Exportación de ajustes: lógica ───
+  const backupSectionOpen = !!expandedSections['settings_backup'];
+
+  useEffect(() => {
+    if (!backupSectionOpen) return;
+    let cancelled = false;
+    fetch('/api/settings/export-info')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setBackupDefaultDir(data.defaultDirectory || '');
+        setBackupServerInfo({
+          envKeys: Array.isArray(data.envKeys) ? data.envKeys : [],
+          geminiKeys: Number(data.geminiKeys) || 0,
+          elevenKeys: Number(data.elevenKeys) || 0
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [backupSectionOpen]);
+
+  /** Copia los ajustes del navegador (claves serchtube_*) para incluirlos en el respaldo. */
+  const collectLocalStorageSnapshot = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('serchtube_') || key === 'serchtube_instance_claim') continue;
+        const value = localStorage.getItem(key);
+        if (typeof value === 'string') out[key] = value;
+      }
+    } catch (_) {}
+    return out;
+  };
+
+  const handlePickBackupFolder = async () => {
+    setBackupBusy('pick');
+    setBackupMessage(null);
+    try {
+      const res = await fetch('/api/settings/export/pick-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initial: backupFolder.trim() || undefined })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo abrir el selector de carpetas');
+      if (data.cancelled) return;
+      if (data.directory) {
+        setBackupFolder(data.directory);
+        setBackupMessage({ type: 'info', text: `Carpeta de destino seleccionada: ${data.directory}` });
+      }
+    } catch (err: any) {
+      setBackupMessage({ type: 'error', text: `${err?.message || 'No se pudo abrir el selector de carpetas'} También puedes escribir la ruta manualmente.` });
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setBackupBusy('export');
+    setBackupMessage(null);
+    setLastBackup(null);
+    setBackupPathCopied(false);
+    try {
+      const res = await fetch('/api/settings/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          localStorage: collectLocalStorageSnapshot(),
+          directory: backupFolder.trim() || undefined
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo guardar el respaldo');
+      setLastBackup({
+        path: data.path,
+        fileName: data.fileName,
+        bytes: Number(data.bytes) || 0,
+        localStorageKeys: Array.isArray(data.localStorageKeys) ? data.localStorageKeys.length : 0,
+        envKeys: Array.isArray(data.envKeys) ? data.envKeys.length : 0,
+        includesApiKeys: !!data.includesApiKeys,
+        includesYouTubeProfile: !!data.includesYouTubeProfile
+      });
+      setBackupMessage({ type: 'ok', text: `Respaldo guardado correctamente en: ${data.path}` });
+    } catch (err: any) {
+      setBackupMessage({ type: 'error', text: err?.message || 'No se pudo guardar el respaldo' });
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleCopyBackupPath = async () => {
+    if (!lastBackup?.path) return;
+    try {
+      await navigator.clipboard.writeText(lastBackup.path);
+      setBackupPathCopied(true);
+      setTimeout(() => setBackupPathCopied(false), 2000);
+    } catch (_) {}
+  };
+
+  const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // permite volver a elegir el mismo archivo
+    if (!file) return;
+    setBackupMessage(null);
+    setPendingBackup(null);
+    try {
+      const text = await file.text();
+      let parsed: any;
+      try {
+        parsed = JSON.parse(text);
+      } catch (_) {
+        throw new Error('El archivo no contiene un JSON válido');
+      }
+      if (!parsed || parsed.kind !== 'serchtube-settings-backup') {
+        throw new Error('El archivo no es un respaldo de ajustes de SerchTube');
+      }
+      if (Number(parsed.formatVersion) > 1) {
+        throw new Error('El respaldo fue creado por una versión más nueva de SerchTube');
+      }
+      const lsObj = parsed.localStorage && typeof parsed.localStorage === 'object' && !Array.isArray(parsed.localStorage)
+        ? parsed.localStorage as Record<string, unknown>
+        : {};
+      const lsCount = Object.keys(lsObj).filter((k) => k.startsWith('serchtube_') && k !== 'serchtube_instance_claim').length;
+      const serverPart = parsed.server && typeof parsed.server === 'object' ? parsed.server : {};
+      const envRaw = typeof serverPart.envRaw === 'string' ? serverPart.envRaw : '';
+      const envKeys: string[] = envRaw
+        ? Array.from(envRaw.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)).map((m) => m[1])
+        : Object.keys(serverPart.env && typeof serverPart.env === 'object' ? serverPart.env : {});
+      const dateLabel = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString() : 'fecha desconocida';
+      const includesKeys = envKeys.some((k) => /^(?:GEMINI_API_KEYS?|GOOGLE_API_KEY|ELEVENLABS_API_KEYS?)$/.test(k));
+      setPendingBackup({
+        fileName: file.name,
+        backup: parsed,
+        summary: `Creado: ${dateLabel} · ${lsCount} ajustes del navegador · ${envKeys.length} variable(s) de .env${includesKeys ? ' (incluye claves API)' : ''}`
+      });
+    } catch (err: any) {
+      setBackupMessage({ type: 'error', text: err?.message || 'No se pudo leer el archivo de respaldo' });
+    }
+  };
+
+  const handleConfirmImportBackup = async () => {
+    if (!pendingBackup) return;
+    setBackupBusy('import');
+    setBackupMessage(null);
+    try {
+      // 1) Servidor: .env (claves API) y preferencias locales
+      const res = await fetch('/api/settings/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backup: pendingBackup.backup })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'No se pudo aplicar el respaldo en el servidor');
+
+      // 2) Navegador: reemplazar los ajustes serchtube_* por los del respaldo
+      const imported = pendingBackup.backup.localStorage && typeof pendingBackup.backup.localStorage === 'object' && !Array.isArray(pendingBackup.backup.localStorage)
+        ? pendingBackup.backup.localStorage as Record<string, unknown>
+        : {};
+      try {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('serchtube_') && key !== 'serchtube_instance_claim') toRemove.push(key);
+        }
+        for (const key of toRemove) localStorage.removeItem(key);
+        for (const [key, value] of Object.entries(imported)) {
+          if (!key.startsWith('serchtube_') || key === 'serchtube_instance_claim') continue;
+          if (typeof value === 'string') localStorage.setItem(key, value);
+        }
+      } catch (err: any) {
+        throw new Error(`Se aplicó el respaldo del servidor, pero no se pudieron guardar los ajustes del navegador: ${err?.message || err}`);
+      }
+
+      setPendingBackup(null);
+      setBackupMessage({ type: 'ok', text: 'Respaldo aplicado. Recargando la aplicación para usar la configuración importada…' });
+      // 3) Recarga completa para que todos los ajustes surtan efecto
+      setTimeout(() => { try { window.location.reload(); } catch (_) {} }, 900);
+    } catch (err: any) {
+      setBackupMessage({ type: 'error', text: err?.message || 'No se pudo importar el respaldo' });
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const formatBackupSize = (bytes: number): string => {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
   const showClock = screensaverConfig.showClock !== false;
@@ -2453,7 +2637,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                     setTestingVoice('custom_browser');
                     const speechService = SpeechService.getInstance();
                     speechService.updateConfig(speechConfig);
-                    speechService.speak("Comando recibido en cabina. Reproduciendo en SerchTube.");
+                    speechService.speak("Comando recibido. Reproduciendo en SerchTube.");
                     setTimeout(() => setTestingVoice(null), 3000);
                   }}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex-shrink-0 cursor-pointer ${
@@ -2577,31 +2761,55 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
             title="Personalidad de Respuesta Neural"
             icon={<Sparkles size={16} />}
             summary={
-              speechConfig.personality === 'animada'
-                ? "Perfil Animada: Con entusiasmo, dinamismo, energía y frases alegres variadas"
-                : "Perfil Directa: Breve, concisa y sin rodeos"
+              mixMode
+                ? `Modo Mezcla: ${(activeMix.length || 1)} personalidad${(activeMix.length || 1) === 1 ? '' : 'es'} combinada${(activeMix.length || 1) === 1 ? '' : 's'} — las respuestas alternan frases y estilos de voz`
+                : `${currentPersonalityInfo.emoji} ${currentPersonalityInfo.title}: ${currentPersonalityInfo.desc}`
             }
             badge={
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono border border-red-500/30 uppercase font-bold">
-                {speechConfig.personality || 'animada'}
+                {mixMode ? `MEZCLA · ${activeMix.length || 1}` : (speechConfig.personality || 'animada')}
               </span>
             }
             isExpanded={!!expandedSections['voice_personality']}
             onToggle={() => toggleSection('voice_personality')}
             compact={gridMode}
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs text-gray-400">9 estilos de respuesta disponibles para confirmar acciones:</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+              <span className="text-xs text-gray-400">
+                {personalities.length} estilos de respuesta disponibles para confirmar acciones en tu PC:
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleMixMode}
+                className={`inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  mixMode
+                    ? 'bg-red-600 border-red-500 text-white hover:bg-red-500'
+                    : 'bg-white/10 border-white/15 text-gray-300 hover:bg-white/20'
+                }`}
+                title="Permite elegir una o varias personalidades y mezclar sus frases en cada respuesta"
+              >
+                <Shuffle size={12} />
+                <span>{mixMode ? 'Modo Mezcla: ACTIVADO' : 'Activar Modo Mezcla'}</span>
+              </button>
             </div>
+
+            {mixMode && (
+              <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-gray-300 leading-relaxed">
+                <strong className="text-red-300">Modo Mezcla activo:</strong> toca una o varias personalidades para combinarlas.
+                En cada respuesta se elegirá al azar una de las seleccionadas, mezclando frases, velocidad y estilo de voz.
+                Debe quedar siempre al menos una marcada.
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {personalities.map((p) => {
-                const isSelected = speechConfig.personality === p.id;
+                const isSelected = mixMode ? activeMix.includes(p.id) : speechConfig.personality === p.id;
                 const isTesting = testingVoice === p.id;
 
                 return (
                   <div
                     key={p.id}
-                    onClick={() => onUpdateSpeechConfig({ personality: p.id })}
+                    onClick={() => handleSelectPersonality(p)}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                       isSelected
                         ? 'bg-red-600/15 border-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.2)]'
@@ -2609,9 +2817,11 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-bold text-white">{p.title}</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono">
+                      <div className="flex items-start justify-between gap-1 mb-1">
+                        <span className="text-xs font-bold text-white leading-snug">
+                          <span className="mr-1" aria-hidden="true">{p.emoji}</span>{p.title}
+                        </span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-gray-300 font-mono whitespace-nowrap">
                           {p.style}
                         </span>
                       </div>
@@ -2635,7 +2845,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 
                       {isSelected && (
                         <span className="text-[10px] text-red-400 font-mono font-bold flex items-center gap-0.5">
-                          <Check size={12} /> Activo
+                          <Check size={12} /> {mixMode ? 'En mezcla' : 'Activo'}
                         </span>
                       )}
                     </div>
@@ -4738,6 +4948,213 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   • <strong className="text-white">Botón A / Start / L3:</strong> Play / Pausa / Mute
                 </div>
               </div>
+            </div>
+          </CollapsibleSection>
+
+          {/* Respaldo y Exportación de Ajustes */}
+          <CollapsibleSection
+            id="settings_backup"
+            title="Respaldo y Exportación de Ajustes"
+            icon={<HardDriveDownload size={16} />}
+            summary="Exporta todos los ajustes de esta PC (incluidas las claves API) o restaura un respaldo para dejar otra PC idéntica"
+            badge={
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono border border-amber-500/30 uppercase font-bold">
+                EXPORTAR / IMPORTAR
+              </span>
+            }
+            isExpanded={!!expandedSections['settings_backup']}
+            onToggle={() => toggleSection('settings_backup')}
+            compact={gridMode}
+          >
+            {/* Aviso de seguridad */}
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-100/90 leading-relaxed flex gap-2.5">
+              <ShieldCheck size={16} className="text-amber-300 shrink-0 mt-0.5" />
+              <div>
+                <strong className="text-amber-200">El respaldo incluye tus claves API en texto plano</strong> (Gemini, ElevenLabs, etc.)
+                y tus ajustes personales. Guárdalo en un lugar seguro y no lo compartas. Al importarlo en otra PC, esa PC quedará configurada igual que esta.
+              </div>
+            </div>
+
+            {/* Qué incluye */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-300">
+              <div className="p-2.5 rounded-lg bg-black/40 border border-white/10">
+                <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
+                  <FileJson size={13} className="text-red-400" /> Ajustes del navegador
+                </div>
+                <div className="text-gray-400 leading-relaxed">
+                  Voz y personalidades, Modo Mezcla, ecualizador, pantalla y protector, apagado automático, calidad de video, temas, perfil de YouTube vinculado y más.
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-black/40 border border-white/10">
+                <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
+                  <ShieldCheck size={13} className="text-emerald-400" /> Claves y servidor
+                </div>
+                <div className="text-gray-400 leading-relaxed">
+                  Archivo <code className="text-gray-200">.env</code> con las claves de Gemini y ElevenLabs
+                  {backupServerInfo ? ` (${backupServerInfo.geminiKeys} de Gemini, ${backupServerInfo.elevenKeys} de ElevenLabs detectadas)` : ''}
+                  , respaldos de claves del navegador y prioridad de micrófono.
+                </div>
+              </div>
+            </div>
+
+            {/* Exportar */}
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-3">
+              <div>
+                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Download size={14} className="text-red-400" /> Exportar / Respaldar ajustes
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Se guarda un archivo <code className="text-gray-200">serchtube-respaldo-*.json</code> que puedes copiar a otra PC e importar allí.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-gray-300">Carpeta de destino</label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={backupFolder}
+                    onChange={(e) => setBackupFolder(e.target.value)}
+                    placeholder={backupDefaultDir ? `Descargas (${backupDefaultDir})` : 'Descargas (predeterminada)'}
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-black/60 border border-white/15 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-red-500/60 font-mono"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handlePickBackupFolder}
+                      disabled={backupBusy !== null}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-gray-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      <FolderOpen size={13} className="text-amber-300" />
+                      <span>{backupBusy === 'pick' ? 'Abriendo…' : 'Elegir otra carpeta…'}</span>
+                    </button>
+                    {backupFolder && (
+                      <button
+                        type="button"
+                        onClick={() => { setBackupFolder(''); setBackupMessage(null); }}
+                        disabled={backupBusy !== null}
+                        className="px-2.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-gray-300 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Volver a la carpeta Descargas predeterminada"
+                      >
+                        Descargas
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[10px] text-gray-500 break-all">
+                  {backupFolder.trim()
+                    ? `Se guardará en: ${backupFolder.trim()}`
+                    : 'Sin carpeta indicada se usa la carpeta Descargas de tu usuario.'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                disabled={backupBusy !== null}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Download size={14} />
+                <span>{backupBusy === 'export' ? 'Guardando respaldo…' : 'Exportar respaldo ahora'}</span>
+              </button>
+            </div>
+
+            {lastBackup && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-[11px] text-emerald-100 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-200">
+                  <Check size={14} /> Respaldo creado
+                </div>
+                <div className="font-mono text-[10.5px] break-all text-emerald-50/90">{lastBackup.path}</div>
+                <div className="text-emerald-100/80 leading-relaxed">
+                  {formatBackupSize(lastBackup.bytes)} · {lastBackup.localStorageKeys} ajustes del navegador · {lastBackup.envKeys} variable(s) de .env
+                  {lastBackup.includesApiKeys ? ' · incluye claves API' : ' · sin claves API detectadas'}
+                  {lastBackup.includesYouTubeProfile ? ' · incluye perfil de YouTube' : ''}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyBackupPath}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] text-gray-100 transition-colors cursor-pointer"
+                >
+                  <Copy size={11} />
+                  <span>{backupPathCopied ? 'Ruta copiada' : 'Copiar ruta'}</span>
+                </button>
+              </div>
+            )}
+
+            {backupMessage && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-[11px] leading-relaxed break-words ${
+                  backupMessage.type === 'ok'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : backupMessage.type === 'error'
+                      ? 'border-red-500/40 bg-red-500/10 text-red-200'
+                      : 'border-blue-500/30 bg-blue-500/10 text-blue-200'
+                }`}
+              >
+                {backupMessage.text}
+              </div>
+            )}
+
+            {/* Importar / Restaurar */}
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-3">
+              <div>
+                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Upload size={14} className="text-blue-400" /> Restaurar en otra PC
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Selecciona aquí el archivo <code className="text-gray-200">serchtube-respaldo-*.json</code> que copiaste a esta PC.
+                  Se reemplazarán los ajustes actuales del navegador y el archivo <code className="text-gray-200">.env</code> (antes se guarda una copia del .env actual en <code className="text-gray-200">.serchtube-runtime</code>).
+                </p>
+              </div>
+
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleBackupFileSelected}
+              />
+
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                disabled={backupBusy !== null}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-gray-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Upload size={14} />
+                <span>{backupBusy === 'import' ? 'Aplicando respaldo…' : 'Seleccionar archivo de respaldo…'}</span>
+              </button>
+
+              {pendingBackup && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-[11px] text-amber-100">
+                  <div className="font-bold text-amber-200 flex items-center gap-1.5">
+                    <AlertTriangle size={14} /> Confirmar importación
+                  </div>
+                  <div className="font-mono text-[10.5px] break-all text-amber-50/90">{pendingBackup.fileName}</div>
+                  <div className="text-amber-100/80 leading-relaxed">{pendingBackup.summary}</div>
+                  <div>Esto sobrescribirá los ajustes actuales de esta PC y recargará la aplicación.</div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleConfirmImportBackup}
+                      disabled={backupBusy !== null}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Check size={13} />
+                      <span>{backupBusy === 'import' ? 'Aplicando…' : 'Aplicar respaldo y recargar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingBackup(null)}
+                      disabled={backupBusy !== null}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] text-gray-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <X size={13} />
+                      <span>Cancelar</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </CollapsibleSection>
         </div>
