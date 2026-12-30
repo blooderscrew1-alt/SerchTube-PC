@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { Track, PlayerState, SystemStatus, NodeRole, DisplayVisualConfig, VideoQuality, AutoVolumeReducerConfig, AutoShutdownConfig, WaveStyle, WAVE_STYLES_INFO, OrbStyle, ORB_STYLES_INFO, BottomBarElementId, BottomBarItemConfig, BottomBarLayoutConfig } from '../types';
 import { ReactiveOrb } from './ReactiveOrb';
+import { OrbGalleryModal } from './OrbGalleryModal';
 import { YouTubePlayer } from './YouTubePlayer';
 import { QualityMenuPopover } from './QualityMenuPopover';
 import { getQualityOption } from '../utils/quality';
@@ -231,6 +232,8 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
   const [quickSearchInput, setQuickSearchInput] = useState('');
   const [currentTimeStr, setCurrentTimeStr] = useState('');
   const [showVisualControls, setShowVisualControls] = useState<boolean>(false);
+  const [showOrbGallery, setShowOrbGallery] = useState<boolean>(false);
+  const orbGalleryTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
   const [showTopMenu, setShowTopMenu] = useState<boolean>(false);
   // Modo "video limpio": esconde TEMPORALMENTE las barras superior e inferior para
@@ -509,6 +512,11 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
     if (updates.videoOpacity !== undefined && onVideoOpacityChange) {
       onVideoOpacityChange(updates.videoOpacity);
     }
+  };
+
+  const closeOrbGallery = () => {
+    setShowOrbGallery(false);
+    window.requestAnimationFrame(() => orbGalleryTriggerRef.current?.focus());
   };
 
   // Clock for nav bar
@@ -2323,16 +2331,35 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
               </div>
             </div>
 
-            {/* Orb Style Selector (64 Archetypes with Covers & Artists) */}
+            {/* Selector de estilo de orbe + acceso a la galería completa con miniaturas */}
             <div className="flex flex-col gap-1.5 p-2 rounded-xl bg-white/[0.03] border border-white/10">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-gray-300 flex items-center gap-1.5 font-bold text-[11px]">
                   <Sparkles size={12} className="text-amber-400" />
-                  <span>Estilo de Orbe ({ORB_STYLES_INFO.length} Modelos - Carátula & Artista):</span>
+                  <span>Estilo de Orbe ({ORB_STYLES_INFO.length} Modelos):</span>
                 </span>
-                <span className="text-amber-300 font-bold text-[10px]">
-                  {ORB_STYLES_INFO.find(o => o.id === (visualConfig?.orbStyle || 'classic_core'))?.name || 'Clásico'}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-0.5">
+                  <button
+                    ref={orbGalleryTriggerRef}
+                    type="button"
+                    onClick={() => setShowOrbGallery(true)}
+                    aria-haspopup="dialog"
+                    className="group flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.12)] transition-all hover:border-amber-300 hover:bg-amber-400 hover:text-black active:scale-95"
+                    title={`Abrir galería con vista previa de los ${ORB_STYLES_INFO.length} orbes`}
+                  >
+                    <LayoutGrid size={12} />
+                    <span>Ver todos</span>
+                    <span className="rounded bg-amber-500/20 px-1 text-[9px] font-mono text-amber-300 transition-colors group-hover:bg-black/15 group-hover:text-black">
+                      {ORB_STYLES_INFO.length}
+                    </span>
+                  </button>
+                  <span
+                    className="hidden max-w-[160px] truncate text-[9px] font-bold text-amber-300/85 sm:block"
+                    title={ORB_STYLES_INFO.find(o => o.id === (visualConfig?.orbStyle || 'classic_core'))?.name || 'Núcleo Reactor Clásico'}
+                  >
+                    {ORB_STYLES_INFO.find(o => o.id === (visualConfig?.orbStyle || 'classic_core'))?.name || 'Núcleo Reactor Clásico'}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-1 overflow-x-auto pb-1 max-w-[340px] sm:max-w-[480px]">
                 {ORB_STYLES_INFO.map(orb => (
@@ -3219,6 +3246,20 @@ const OledDrivingDashboardComponent: React.FC<OledDrivingDashboardProps> = ({
             <span>Mostrar barras</span>
           </button>
         </div>
+      )}
+
+      {/* Galería grande de orbes: miniaturas reales + vista previa antes de aplicar */}
+      {showOrbGallery && (
+        <OrbGalleryModal
+          isOpen
+          currentStyle={visualConfig?.orbStyle || 'classic_core'}
+          previewTrack={playerState.currentTrack}
+          systemStatus={systemStatus}
+          isPlaying={playerState.isPlaying}
+          volume={playerState.volume}
+          onSelect={(style) => handleUpdateConfig({ orbStyle: style })}
+          onClose={closeOrbGallery}
+        />
       )}
 
       {/* MASTER PLAYLIST QUEUE MODAL / DRAWER (PRÓXIMAS 20 CANCIONES) */}

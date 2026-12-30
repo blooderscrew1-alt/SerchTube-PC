@@ -57,6 +57,11 @@ interface OrbRendererProps {
   opacity?: number;
   size?: number; // base size in px (e.g. 192 or 208)
   onClick?: () => void;
+  /** En galerías se usa para renderizar una miniatura fija y animarla solo al pasar el cursor. */
+  paused?: boolean;
+  /** Fotograma inicial para que las miniaturas estáticas no se vean todas idénticas. */
+  initialStep?: number;
+  className?: string;
 }
 
 export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
@@ -68,7 +73,10 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
   colors,
   opacity = 1.0,
   size = 192,
-  onClick
+  onClick,
+  paused = false,
+  initialStep = 0,
+  className = ''
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const statusRef = useRef(status);
@@ -77,6 +85,9 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
   const colorsRef = useRef(colors);
   const styleRef = useRef(style);
   const trackRef = useRef(track);
+  const pausedRef = useRef(paused);
+  const syncLoopRef = useRef<(() => void) | null>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
 
   // Cached Image for Album Cover / Artist Photo Orbs
   const coverImageRef = useRef<HTMLImageElement | null>(null);
@@ -89,6 +100,7 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
     colorsRef.current = colors;
     styleRef.current = style;
     trackRef.current = track;
+    if (pausedRef.current) redrawRef.current?.();
   }, [status, isPlaying, volume, colors, style, track]);
 
   // Load and cache album cover / artist thumbnail
@@ -102,6 +114,7 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
     img.onload = () => {
       coverImageRef.current = img;
       isCoverLoadedRef.current = true;
+      if (pausedRef.current) redrawRef.current?.();
     };
     img.onerror = () => {
       // Fallback without crossOrigin
@@ -109,6 +122,7 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
       fallbackImg.onload = () => {
         coverImageRef.current = fallbackImg;
         isCoverLoadedRef.current = true;
+        if (pausedRef.current) redrawRef.current?.();
       };
       fallbackImg.src = thumbUrl;
     };
@@ -122,13 +136,12 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
     if (!ctx) return;
 
     let animId = 0;
-    let step = 0;
+    let step = initialStep;
     let running = false;
     let onScreen = true;
 
-    const render = () => {
-      if (!running) return;
-      step += 0.035;
+    const drawFrame = (advance: boolean) => {
+      if (advance) step += 0.035;
       const w = canvas.width;
       const h = canvas.height;
       const cx = w / 2;
@@ -307,16 +320,36 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
       }
 
       ctx.restore();
+    };
+
+    const render = () => {
+      if (!running) return;
+      drawFrame(true);
       animId = requestAnimationFrame(render);
     };
 
     const syncLoop = () => {
-      const shouldRun = onScreen && document.visibilityState !== 'hidden';
-      if (shouldRun === running) return;
-      running = shouldRun;
-      if (running) animId = requestAnimationFrame(render);
-      else cancelAnimationFrame(animId);
+      const isVisible = document.visibilityState !== 'hidden';
+      const shouldRun = onScreen && isVisible && !pausedRef.current;
+      if (shouldRun !== running) {
+        running = shouldRun;
+        cancelAnimationFrame(animId);
+        if (running) animId = requestAnimationFrame(render);
+      }
+      if (!running && onScreen && isVisible) {
+        // Al pausar (miniaturas de la galería) se dibuja y conserva el último fotograma.
+        drawFrame(false);
+      }
     };
+
+    const redrawPausedFrame = () => {
+      if (!running && onScreen && document.visibilityState !== 'hidden') {
+        drawFrame(false);
+      }
+    };
+
+    syncLoopRef.current = syncLoop;
+    redrawRef.current = redrawPausedFrame;
 
     const observer = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(entries => {
@@ -333,13 +366,24 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
       cancelAnimationFrame(animId);
       observer?.disconnect();
       document.removeEventListener('visibilitychange', syncLoop);
+      if (syncLoopRef.current === syncLoop) syncLoopRef.current = null;
+      if (redrawRef.current === redrawPausedFrame) redrawRef.current = null;
     };
   }, []);
+
+  // Las miniaturas pausadas se dibujan una sola vez; al pasar el cursor se
+  // reanuda su animación y se detiene de nuevo al salir.
+  useEffect(() => {
+    pausedRef.current = paused;
+    syncLoopRef.current?.();
+  }, [paused]);
 
   return (
     <div
       onClick={onClick}
-      className="relative rounded-full cursor-pointer select-none transition-transform active:scale-95 duration-200"
+      className={`relative rounded-full select-none transition-transform duration-200 ${
+        onClick ? 'cursor-pointer active:scale-95' : ''
+      } ${className}`}
       style={{
         width: `${size}px`,
         height: `${size}px`,
@@ -352,6 +396,7 @@ export const OrbRenderer: React.FC<OrbRendererProps> = React.memo(({
         height={size * 2}
         className="w-full h-full pointer-events-none"
         style={{ width: `${size}px`, height: `${size}px` }}
+        aria-hidden="true"
       />
     </div>
   );
