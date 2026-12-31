@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import com.example.data.ClientSettings
 import com.example.network.RemoteClientHolder
@@ -25,6 +26,13 @@ class BootReceiver : BroadcastReceiver() {
             ScheduledRebootManager.scheduleDailyReboot(context)
         }
 
+        // USER_PRESENT también se emite en cada desbloqueo normal. Solo lo usamos como
+        // respaldo durante los primeros minutos tras el arranque, no en cada desbloqueo.
+        if (action == Intent.ACTION_USER_PRESENT && SystemClock.elapsedRealtime() > 5 * 60_000L) {
+            Log.d(TAG, "USER_PRESENT outside boot window: ignoring for autostart.")
+            return
+        }
+
         // Check if automatic launch on boot is enabled
         if (settings.startOnBootEnabled) {
             Log.i(TAG, "Start on boot is enabled. Auto-launching MainActivity and Satellite services...")
@@ -41,18 +49,27 @@ class BootReceiver : BroadcastReceiver() {
                 Log.w(TAG, "Could not acquire WakeLock on boot: ${e.message}")
             }
 
+            // 2. Start Foreground Listening Service / WebSocket client immediately.
+            // En Android 15+ iniciar un servicio de micrófono desde segundo plano puede
+            // lanzar ForegroundServiceStartNotAllowedException; debe ir aislado para que
+            // nunca impida abrir la interfaz (MainActivity lo arrancará en primer plano).
             try {
-                // 2. Start Foreground Listening Service / WebSocket client immediately
                 if (settings.autoStartListeningOnLaunch || settings.continuousListening) {
                     RemoteMicForegroundService.start(context)
                 } else if (settings.autoConnectOnLaunch && settings.hostIp.isNotBlank()) {
                     RemoteClientHolder.connect(context)
                 }
-
-                // 3. Launch MainActivity with both direct Intent and FullScreenIntent
-                AutostartHelper.launchMainActivityFromBoot(context)
             } catch (e: Exception) {
-                Log.e(TAG, "Error starting app on boot: ${e.message}", e)
+                Log.w(TAG, "Could not start service in background on boot (MainActivity will retry): ${e.message}")
+            }
+
+            // 3. Launch MainActivity once per boot (BOOT_COMPLETED + USER_PRESENT pueden llegar juntos)
+            if (AutostartHelper.shouldAttemptBootLaunch(context)) {
+                try {
+                    AutostartHelper.launchMainActivityFromBoot(context)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error launching MainActivity on boot: ${e.message}", e)
+                }
             }
         } else {
             Log.d(TAG, "Start on boot is disabled in settings.")

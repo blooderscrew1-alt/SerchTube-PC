@@ -136,6 +136,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -3135,8 +3136,15 @@ private fun ClientSettingsDialog(
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val hasOverlay = AutostartHelper.hasOverlayPermission(context)
-                                val isIgnoringBattery = AutostartHelper.isIgnoringBatteryOptimizations(context)
+                                var permissionRefresh by remember { mutableIntStateOf(0) }
+                                LifecycleResumeEffect(Unit) {
+                                    // Al volver de Ajustes de Android hay que releer los permisos concedidos.
+                                    permissionRefresh++
+                                    onPauseOrDispose { }
+                                }
+                                val hasOverlay = remember(permissionRefresh) { AutostartHelper.hasOverlayPermission(context) }
+                                val isIgnoringBattery = remember(permissionRefresh) { AutostartHelper.isIgnoringBatteryOptimizations(context) }
+                                val canFullScreenIntent = remember(permissionRefresh) { AutostartHelper.canUseFullScreenIntent(context) }
 
                                 Text(
                                     "⚙️ Permisos requeridos para Auto-Arranque en Android:",
@@ -3205,6 +3213,38 @@ private fun ClientSettingsDialog(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
                                             Text("Ajustar", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                // Full-screen notification permission (Android 14+)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "3. Notificaciones a pantalla completa",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (canFullScreenIntent) Color(0xFF10B981) else Color(0xFFFBBF24)
+                                        )
+                                        Text(
+                                            if (canFullScreenIntent) "✓ Concedido (respaldo para abrir la interfaz desde la pantalla de bloqueo)" else "⚠️ Android 14+ lo requiere como respaldo si el teléfono aún está bloqueado",
+                                            fontSize = 9.5.sp,
+                                            color = TextMuted
+                                        )
+                                    }
+                                    if (!canFullScreenIntent) {
+                                        Button(
+                                            onClick = { AutostartHelper.openFullScreenIntentSettings(context) },
+                                            modifier = Modifier.height(30.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color.Black),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Conceder", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }

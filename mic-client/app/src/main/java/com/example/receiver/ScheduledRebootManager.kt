@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import com.example.MainActivity
 import com.example.data.ClientSettings
 import com.example.voice.RemoteMicForegroundService
 import java.io.DataOutputStream
@@ -129,10 +128,8 @@ object ScheduledRebootManager {
             }
 
             // Launch/Bring MainActivity to front to keep satellite active
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            context.startActivity(launchIntent)
+            // (usa overlay visible si existe permiso; startActivity directo está bloqueado en segundo plano)
+            AutostartHelper.launchMainActivityFromBoot(context)
 
             // Suggest garbage collection to clean up any long-running memory allocations
             System.gc()

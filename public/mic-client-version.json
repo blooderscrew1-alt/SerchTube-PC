@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
-  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.6.apk",
-  "sha256": "f09d7f6ac9d06b2ad7553ffcf37159646265be85b2d9b7f48cd74aef29292d1c",
-  "notes": "Controles tactiles corregidos: play/pausa, siguiente, anterior, volumen y cola se envian como acciones directas y ya no los bloquea el arbitraje de voz. La palabra clave y el microfono directo despiertan la escucha y la atenuacion de la PC aunque este reproduciendo musica."
+  "versionCode": 8,
+  "versionName": "1.7",
+  "apkUrl": "https://raw.githubusercontent.com/blooderscrew1-alt/SerchTube-PC/main/public/SerchMicClient-1.7.apk",
+  "sha256": "5812604b4813a040dfadd809bf99de15b2f1bf014bbeb161e109746e3edebd1e",
+  "notes": "Auto-inicio al encender el telefono: ahora abre directamente la interfaz de la app usando una ventana overlay visible (compatible con Android 15/16) y, como respaldo, notificacion a pantalla completa. Incluye boton para conceder el permiso de notificaciones a pantalla completa en Android 14+."
 }

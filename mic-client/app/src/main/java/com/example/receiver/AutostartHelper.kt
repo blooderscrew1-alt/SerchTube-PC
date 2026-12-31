@@ -7,11 +7,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.PixelFormat
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 
@@ -19,17 +25,64 @@ object AutostartHelper {
     private const val TAG = "AutostartHelper"
     const val BOOT_LAUNCH_CHANNEL_ID = "serch_boot_autostart_channel"
     private const val NOTIF_BOOT_LAUNCH_ID = 7070
+    private const val AUTOSTART_PREFS = "serch_autostart_state"
+    private const val KEY_LAST_BOOT_LAUNCH_ATTEMPT = "last_boot_launch_attempt"
+    private const val BOOT_LAUNCH_DEBOUNCE_MS = 15_000L
 
     /**
-     * Bulletproof launch of MainActivity from Boot / Background.
-     * Uses:
-     * 1. Direct Activity Intent with NEW_TASK + CLEAR_TOP + SINGLE_TOP + REORDER_TO_FRONT
-     * 2. High-priority FullScreenIntent Notification (the official Android 10-15 standard to start UI from background)
+     * Evita lanzamientos duplicados cuando Android envía BOOT_COMPLETED y USER_PRESENT
+     * casi seguidos al desbloquear el teléfono tras el arranque.
+     */
+    fun shouldAttemptBootLaunch(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(AUTOSTART_PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong(KEY_LAST_BOOT_LAUNCH_ATTEMPT, 0L)
+        if (last > 0L && now >= last && now - last < BOOT_LAUNCH_DEBOUNCE_MS) {
+            Log.d(TAG, "Boot launch skipped (already attempted ${now - last} ms ago)")
+            return false
+        }
+        prefs.edit().putLong(KEY_LAST_BOOT_LAUNCH_ATTEMPT, now).apply()
+        return true
+    }
+
+    /**
+     * Lanza MainActivity desde segundo plano (arranque, actualización o mantenimiento).
+     *
+     * Android 10+ bloquea startActivity desde segundo plano salvo exenciones. La forma
+     * fiable sin ser app de alarma es tener el permiso "Mostrar sobre otras apps" y una
+     * ventana overlay visible (Android 15+ lo exige explícitamente). Por eso:
+     * 1. Si hay permiso de overlay, se crea un overlay transparente de 1px, se lanza la
+     *    activity y se retira el overlay al cabo de unos segundos.
+     * 2. Si no se puede usar el overlay, se intenta el startActivity directo y se publica
+     *    una notificación con FullScreenIntent como respaldo.
      */
     fun launchMainActivityFromBoot(context: Context) {
+        val appContext = context.applicationContext
         Log.i(TAG, "Executing launchMainActivityFromBoot...")
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = buildLaunchIntent(appContext)
+
+        // 1. Ruta fiable: overlay visible mientras se inicia la activity.
+        val overlayLaunched = tryLaunchWithOverlay(appContext, launchIntent)
+        if (overlayLaunched) {
+            Log.i(TAG, "Overlay-assisted boot launch scheduled.")
+            return
+        }
+
+        // 2. Sin permiso de overlay: intento directo (funciona en versiones antiguas/pocas OEM).
+        try {
+            appContext.startActivity(launchIntent)
+            Log.i(TAG, "Direct startActivity invoked.")
+        } catch (e: Exception) {
+            Log.w(TAG, "Direct startActivity had exception (restricted by Android 10+ BAL): ${e.message}")
+        }
+
+        // 3. Respaldo oficial: notificación con FullScreenIntent.
+        postBootFullScreenNotification(appContext, launchIntent)
+    }
+
+    private fun buildLaunchIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)
             addFlags(
@@ -41,15 +94,69 @@ object AutostartHelper {
             )
         }
 
-        // 1. Direct startActivity attempt
-        try {
-            context.startActivity(launchIntent)
-            Log.i(TAG, "Direct startActivity invoked successfully.")
-        } catch (e: Exception) {
-            Log.w(TAG, "Direct startActivity had exception (may be restricted by Android 10+ BAL): ${e.message}")
+    private fun tryLaunchWithOverlay(context: Context, launchIntent: Intent): Boolean {
+        if (!hasOverlayPermission(context)) {
+            Log.i(TAG, "No overlay permission: skip overlay-assisted launch.")
+            return false
         }
 
-        // 2. Dispatch high-priority FullScreenIntent notification
+        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
+        val overlayView = View(context)
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            1,
+            1,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            alpha = 0.01f
+        }
+
+        try {
+            windowManager.addView(overlayView, params)
+            Log.i(TAG, "Temporary overlay added for background activity launch.")
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not add temporary overlay: ${e.message}")
+            return false
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+        val removeOverlay = Runnable {
+            try {
+                windowManager.removeViewImmediate(overlayView)
+                Log.d(TAG, "Temporary overlay removed.")
+            } catch (e: Exception) {
+                Log.w(TAG, "Error removing temporary overlay: ${e.message}")
+            }
+        }
+        // Dar tiempo a que WindowManager registre el overlay como ventana visible.
+        handler.postDelayed({
+            try {
+                context.startActivity(launchIntent)
+                Log.i(TAG, "Overlay-assisted startActivity invoked successfully.")
+                handler.postDelayed(removeOverlay, 2_500L)
+            } catch (e: Exception) {
+                Log.w(TAG, "Overlay-assisted startActivity failed: ${e.message}")
+                removeOverlay.run()
+                postBootFullScreenNotification(context, launchIntent)
+            }
+        }, 250L)
+        return true
+    }
+
+    private fun postBootFullScreenNotification(context: Context, launchIntent: Intent) {
         try {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (notificationManager != null) {
@@ -81,6 +188,7 @@ object AutostartHelper {
                     .setContentText("Iniciando micrófono satélite y enlace...")
                     .setPriority(NotificationCompat.PRIORITY_MAX)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setFullScreenIntent(fullScreenPendingIntent, true)
                     .setContentIntent(fullScreenPendingIntent)
                     .setAutoCancel(true)
@@ -93,6 +201,37 @@ object AutostartHelper {
         } catch (e: Exception) {
             Log.e(TAG, "Error posting FullScreenIntent notification: ${e.message}")
         }
+    }
+
+    /**
+     * Android 14+ exige permiso especial para que FullScreenIntent pueda abrir la UI.
+     * En versiones anteriores está concedido por defecto al declarar el permiso.
+     */
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notificationManager?.canUseFullScreenIntent() ?: false
+        } else {
+            true
+        }
+    }
+
+    fun openFullScreenIntentSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to open full-screen intent settings: ${e.message}")
+            }
+        }
+        openAppDetailsSettings(context)
     }
 
     /**
