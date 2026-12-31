@@ -452,7 +452,14 @@ export class SpeechService {
   private initVoices() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const updateVoices = () => {
-        this.cachedVoices = window.speechSynthesis.getVoices();
+        const directVoices = window.speechSynthesis.getVoices();
+        // Algunos Chromium devuelven [] de forma transitoria; no borrar la lista buena.
+        if (directVoices.length === 0 && this.cachedVoices.length > 0) return;
+        const changed =
+          directVoices.length !== this.cachedVoices.length ||
+          directVoices.some((v, i) => v.voiceURI !== this.cachedVoices[i]?.voiceURI);
+        this.cachedVoices = directVoices;
+        if (!changed) return;
         for (const cb of this.onVoicesChangedCallbacks) {
           try {
             cb(this.cachedVoices);
@@ -460,9 +467,17 @@ export class SpeechService {
         }
       };
 
-      this.cachedVoices = window.speechSynthesis.getVoices();
-      if (window.speechSynthesis.onvoiceschanged !== undefined) {
+      updateVoices();
+      // En Windows las voces pueden tardar en aparecer después de crear el
+      // servicio. Escuchar el evento no basta: algunos equipos no lo emiten.
+      // Se reintenta unas cuantas veces durante los primeros segundos.
+      try {
+        window.speechSynthesis.addEventListener('voiceschanged', updateVoices);
+      } catch (_) {
         window.speechSynthesis.onvoiceschanged = updateVoices;
+      }
+      for (const delay of [100, 400, 1200, 2500, 5000]) {
+        setTimeout(updateVoices, delay);
       }
     }
   }
@@ -1552,6 +1567,32 @@ export class SpeechService {
     }
   }
 
+  /**
+   * Habla SOLO con la voz local del navegador elegida en `voiceURI`, sin pasar
+   * por la cadena neuronal. Se usa en el botón "Probar" del selector local:
+   * antes ese botón llamaba a speak() y sonaba el motor prioritario, no la voz
+   * que el usuario acababa de seleccionar.
+   */
+  public async speakWithBrowserVoice(text: string): Promise<void> {
+    if (!text) return;
+    const sanitized = this.sanitizeTextForTTS(text);
+    if (!sanitized) return;
+
+    const mySeq = ++this.ttsSeq;
+    this.stopNeuralPlayback();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+
+    const effectivePersonality = this.getEffectivePersonality();
+    const mult = this.getPersonalityMultipliers(effectivePersonality);
+    const finalRate = (this.config.speechRate ?? 1.0) * mult.rate;
+    const finalPitch = (this.config.speechPitch ?? 1.0) * mult.pitch;
+    return this.speakWithBrowser(sanitized, finalRate, finalPitch, mySeq);
+  }
+
   /** TTS clásico con las voces locales del navegador (speechSynthesis) */
   private speakWithBrowser(sanitized: string, finalRate: number, finalPitch: number, callId: number): Promise<void> {
     return new Promise((resolve) => {
@@ -1590,7 +1631,10 @@ export class SpeechService {
         matchedVoice = voices.find(v => v.name === this.config.voiceURI) ||
                        voices.find(v => v.voiceURI === this.config.voiceURI) ||
                        voices.find(v => v.name.toLowerCase() === target) ||
-                       voices.find(v => v.voiceURI.toLowerCase() === target);
+                       voices.find(v => (v.voiceURI || '').toLowerCase() === target);
+        if (!matchedVoice) {
+          console.warn(`[SpeechService] La voz local "${this.config.voiceURI}" no está disponible en este navegador; se usará la voz automática.`);
+        }
       }
 
       if (!matchedVoice) {
@@ -1659,7 +1703,12 @@ export class SpeechService {
       };
 
       utterance.onend = finishSpeaking;
-      utterance.onerror = finishSpeaking;
+      utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+        if (event.error !== 'canceled' && event.error !== 'interrupted') {
+          console.warn(`[SpeechService] Error de voz local "${matchedVoice?.name || 'automática'}": ${event.error || 'desconocido'}`);
+        }
+        finishSpeaking();
+      };
 
       // Watchdog proporcional al texto (mínimo 4 s): antes cortaba frases largas a los 4 s.
       const watchdogMs = Math.max(4000, Math.round((1800 + sanitized.length * 150) / Math.max(0.5, finalRate)));

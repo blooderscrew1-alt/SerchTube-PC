@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import os from "os";
 import fs from "fs";
-import { createHash, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import zlib from "zlib";
 import { exec, spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
@@ -45,6 +45,7 @@ import {
   scoreAlternativeCandidate,
   normalizarTitulo
 } from "./googleSearchCorrector.ts";
+import { generateEdgeGecToken } from "./src/server/edgeGec.ts";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -2764,24 +2765,15 @@ async function startServer() {
   // locales del navegador (comportamiento anterior).
   // ═══════════════════════════════════════════════════════════════════════════
   const EDGE_TTS_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
-  // Version de Edge que se declara al servicio (si se queda vieja, responde 403)
+  // Version de Edge que se declara al servicio. Microsoft exige el token v2
+  // ("16 hex-64 hex"); el v1 que usaba solo SHA-256 recibe HTTP 403.
   const EDGE_TTS_VERSION = "143.0.3650.75";
   const EDGE_TTS_MAJOR = EDGE_TTS_VERSION.split(".")[0];
+  const EDGE_TTS_SEC_VERSION = `2-${EDGE_TTS_VERSION}`;
   const EDGE_TTS_WSS = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
   const EDGE_TTS_VOICES_URL = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list";
   const EDGE_TTS_TIMEOUT_MS = 14000;
   const EDGE_TTS_VOICE_DEFAULT = "es-MX-JorgeNeural";
-
-  /** Token Sec-MS-GEC: SHA256 de (tics de Windows redondeados a 5 min + token fijo) */
-  function edgeSecMsGec(): string {
-    const WIN_EPOCH = 11644473600;
-    let ticks = Date.now() / 1000 + WIN_EPOCH;
-    ticks -= ticks % 300;
-    return createHash("sha256")
-      .update(`${Math.floor(ticks * 1e7)}${EDGE_TTS_TOKEN}`, "ascii")
-      .digest("hex")
-      .toUpperCase();
-  }
 
   function edgeCabeceras(): Record<string, string> {
     return {
@@ -2907,8 +2899,8 @@ async function startServer() {
   async function synthesizeWithEdgeReadAloud(text: string, voice: string, speed = 1, cuerpoSsml?: string): Promise<{ body: Buffer; contentType: string } | null> {
     const voz = /^[a-z]{2}-[A-Z]{2}-\w+Neural$/.test(voice) ? voice : EDGE_TTS_VOICE_DEFAULT;
     const idioma = (voz.match(/^[a-z]{2}-[A-Z]{2}/) || ["es-MX"])[0];
-    const url = `${EDGE_TTS_WSS}?TrustedClientToken=${EDGE_TTS_TOKEN}&Sec-MS-GEC=${edgeSecMsGec()}` +
-      `&Sec-MS-GEC-Version=1-${EDGE_TTS_VERSION}&ConnectionId=${randomUUID()}`;
+    const url = `${EDGE_TTS_WSS}?TrustedClientToken=${EDGE_TTS_TOKEN}&Sec-MS-GEC=${generateEdgeGecToken()}` +
+      `&Sec-MS-GEC-Version=${EDGE_TTS_SEC_VERSION}&ConnectionId=${randomUUID()}`;
 
     return await new Promise((resolve) => {
       const trozos: Buffer[] = [];
@@ -2978,7 +2970,7 @@ async function startServer() {
   let edgeVoces: { at: number; lista: any[] } = { at: 0, lista: [] };
   async function obtenerVocesEdge(): Promise<any[]> {
     if (edgeVoces.lista.length > 0 && Date.now() - edgeVoces.at < 6 * 60 * 60 * 1000) return edgeVoces.lista;
-    const url = `${EDGE_TTS_VOICES_URL}?trustedclienttoken=${EDGE_TTS_TOKEN}&Sec-MS-GEC=${edgeSecMsGec()}&Sec-MS-GEC-Version=1-${EDGE_TTS_VERSION}`;
+    const url = `${EDGE_TTS_VOICES_URL}?trustedclienttoken=${EDGE_TTS_TOKEN}&Sec-MS-GEC=${generateEdgeGecToken()}&Sec-MS-GEC-Version=${EDGE_TTS_SEC_VERSION}`;
     const res = await conLimite(fetch(url, { headers: { ...edgeCabeceras(), "Accept": "*/*" } }), 10000, "Voces de Edge");
     if (!res.ok) throw new Error(`Microsoft respondio HTTP ${res.status}`);
     const lista: any = await res.json();
@@ -3020,10 +3012,11 @@ async function startServer() {
       //    TODAS las claves guardadas (hasta 10) saltando las que estén sin cuota.
       // 2) Si ese modelo no tiene claves propias configuradas, se prueba el otro
       //    modelo que sí tenga claves (pasar al siguiente modelo de la lista).
-      // 3) Si ningún modelo con claves pudo sintetizar, se responde 503 para que el
-      //    cliente siga con el siguiente modelo de su lista de prioridad (voces
-      //    locales). Solo si NO hay ninguna clave guardada se usa el respaldo
-      //    robótico gratuito de Google Translate.
+      // 3) Si el cliente pidió un motor concreto y ninguno pudo sintetizar, se
+      //    responde 503 para que pruebe el siguiente modelo de SU lista de
+      //    prioridad. Fundamental: nunca se devuelve Google Translate como si
+      //    fuera la voz elegida; eso hacía que "siempre sonara la misma voz".
+      //    Google Translate queda solo para llamadas antiguas sin `engine`.
       const orden: Array<'elevenlabs' | 'gemini' | 'edge'> = engine === 'edge'
         ? ['edge']
         : engine === 'elevenlabs'
@@ -3056,17 +3049,22 @@ async function startServer() {
       }
 
       const hayClaves = geminiTtsKeys.length > 0 || (elevenLabsKeys.length > 0 && !!elvoice);
-      if (!result && hayClaves && engine !== 'edge') {
-        // Hay claves guardadas pero ninguna pudo generar audio ahora mismo.
-        const motivo = (geminiKeysExhausted || elevenLabsQuotaExhausted) ? 'quota' : 'error';
-        console.warn(`[TTS] Ningun modelo con claves pudo sintetizar (${motivo}) en ${Date.now() - t0} ms: el cliente pasa al siguiente modelo`);
+      if (!result && (engine || hayClaves)) {
+        // El motor solicitado no pudo generar audio (p. ej. Edge respondió 403).
+        // Devolver error permite al cliente usar la siguiente voz de su cadena
+        // (o la voz local seleccionada) en vez de reproducir otra voz distinta.
+        const motivo = engine === 'edge'
+          ? 'edge-unavailable'
+          : (geminiKeysExhausted || elevenLabsQuotaExhausted) ? 'quota' : 'error';
+        console.warn(`[TTS] Motor "${engine || 'auto'}" sin audio (${motivo}) en ${Date.now() - t0} ms: el cliente pasa al siguiente modelo`);
         res.set("X-TTS-Provider", "browser-fallback");
         res.set("X-TTS-Reason", motivo);
-        return res.status(503).json({ error: "Ningun modelo de voz neuronal disponible ahora mismo" });
+        return res.status(503).json({ error: "El motor de voz solicitado no está disponible ahora mismo" });
       }
 
       if (!result) {
-        // Modo gratuito: no hay ninguna clave configurada. Respaldo Google Translate.
+        // Compatibilidad con llamadas antiguas sin `engine`: respaldo gratuito
+        // de Google Translate. La app actual siempre envía un motor concreto.
         // Los trozos se piden EN PARALELO: en serie una frase larga tardaba varios segundos.
         const chunks = splitTextForTts(textoLimpio);
         const partes = await Promise.all(
@@ -3101,17 +3099,22 @@ async function startServer() {
     }
   });
 
-  // Lista de voces neuronales en linea de Edge (gratis, sin clave). Por defecto
-  // solo las de español: son las que sirven para el asistente.
+  // Catálogo completo de voces neuronales en línea de Edge (gratis, sin clave).
+  // Se devuelven TODAS (español primero) para que el usuario pueda elegir
+  // cualquier voz instalada/disponible en Edge, no solo las 45 en español.
   app.get("/api/edge-voices", async (req, res) => {
     try {
       const todas = await obtenerVocesEdge();
       const espanol = todas.filter((v: any) => /^es-/i.test(String(v?.Locale || "")));
-      const lista = (espanol.length > 0 ? espanol : todas).map((v: any) => ({
+      const lista = todas.map((v: any) => ({
         name: String(v?.ShortName || ""),
         gender: String(v?.Gender || ""),
         locale: String(v?.Locale || "")
-      })).filter((v: any) => v.name);
+      })).filter((v: any) => v.name).sort((a: any, b: any) => {
+        const aEs = /^es-/i.test(a.locale), bEs = /^es-/i.test(b.locale);
+        if (aEs !== bEs) return aEs ? -1 : 1;
+        return a.locale.localeCompare(b.locale) || a.name.localeCompare(b.name);
+      });
       res.json({ total: todas.length, spanish: espanol.length, default: EDGE_TTS_VOICE_DEFAULT, voices: lista });
     } catch (err: any) {
       // Si Microsoft no responde, la interfaz usa una lista corta de respaldo

@@ -2263,7 +2263,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
               const ENGINE_LABELS: Record<string, string> = {
                 elevenlabs: '🎙️ ElevenLabs',
                 gemini: '🧠 Gemini (Google IA)',
-                edge: '🖥️ Voces Edge (navegador)'
+                edge: '🖥️ Microsoft Edge (en línea)'
               };
               const priority = speechConfig.voicePriority && speechConfig.voicePriority.length
                 ? speechConfig.voicePriority
@@ -2373,18 +2373,43 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                               onChange={(e) => onUpdateSpeechConfig({ edgeVoice: e.target.value })}
                               className="w-full bg-black/80 border border-blue-500/30 rounded-lg px-2.5 py-1.5 text-xs text-blue-100 focus:border-blue-500 focus:outline-none cursor-pointer truncate"
                             >
-                              <optgroup label="Neuronales en línea de Edge (gratis, sin clave)">
-                                {(edgeVoices.length > 0 ? edgeVoices : EDGE_VOICES_FALLBACK).map(v => (
-                                  <option key={v.name} value={v.name}>
-                                    {v.gender === 'Male' ? '♂' : '♀'} {v.name} ({v.locale})
-                                  </option>
-                                ))}
-                              </optgroup>
+                              {(() => {
+                                // El servidor devuelve TODAS las voces del catálogo de Edge
+                                // (español primero). Se agrupan por idioma/región para que
+                                // sean fáciles de encontrar, no se recorta la lista.
+                                const voces = edgeVoices.length > 0 ? edgeVoices : EDGE_VOICES_FALLBACK;
+                                const grupos: Array<{ locale: string; label: string; voices: typeof voces }> = [];
+                                let nombresIdiomas: Intl.DisplayNames | null = null;
+                                try { nombresIdiomas = new Intl.DisplayNames(['es'], { type: 'language' }); } catch (_) {}
+                                for (const v of voces) {
+                                  let grupo = grupos.find(g => g.locale === v.locale);
+                                  if (!grupo) {
+                                    let etiqueta = v.locale;
+                                    try {
+                                      const idioma = nombresIdiomas?.of(v.locale.split('-')[0]) || v.locale;
+                                      etiqueta = `${idioma} (${v.locale})`;
+                                    } catch (_) {}
+                                    grupo = { locale: v.locale, label: etiqueta, voices: [] };
+                                    grupos.push(grupo);
+                                  }
+                                  grupo.voices.push(v);
+                                }
+                                return grupos.map(grupo => (
+                                  <optgroup key={grupo.locale} label={grupo.label}>
+                                    {grupo.voices.map(v => (
+                                      <option key={v.name} value={v.name}>
+                                        {v.gender === 'Male' ? '♂' : '♀'} {v.name}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                ));
+                              })()}
                             </select>
                             <p className="text-[10px] text-gray-400">
                               Son las voces neuronales <strong className="text-gray-300">en línea</strong> de Microsoft
-                              Edge: gratis, sin clave ni cuenta. Si el servicio no responde, se usan las voces locales
-                              del sistema automáticamente.
+                              Edge: gratis, sin clave ni cuenta. Aparece el catálogo completo que publica Edge,
+                              agrupado por idioma (español primero). Si el servicio no responde, se usa la voz local
+                              elegida más abajo.
                             </p>
                             <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/25">
                               <div className="text-[10px] font-semibold text-blue-200 mb-1">
@@ -2421,7 +2446,7 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   </button>
 
                   <p className="text-[10px] text-gray-400 leading-relaxed">
-                    El asistente intenta hablar con el <strong className="text-gray-300">1er lugar</strong>; si ese motor no tiene cuota, clave inválida o falla, baja automáticamente al <strong className="text-gray-300">2do</strong> y luego al <strong className="text-gray-300">3er</strong>. Las voces Edge son las naturales del navegador (requieren Microsoft Edge).
+                    El asistente intenta hablar con el <strong className="text-gray-300">1er lugar</strong>; si ese motor no tiene cuota, clave inválida o falla, baja automáticamente al <strong className="text-gray-300">2do</strong> y luego al <strong className="text-gray-300">3er</strong>. El puesto de Microsoft Edge usa sus voces neuronales en línea (no requiere tener Edge abierto ni una cuenta).
                   </p>
                 </div>
               );
@@ -2611,12 +2636,12 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-            {/* Voice Dropdown Selector (voces Edge del navegador) */}
-            <div className={`space-y-1.5 transition-opacity ${speechConfig.voicePriority?.includes('edge') ? 'opacity-45' : ''}`}>
+            {/* Selector de voces locales del navegador: se usan como respaldo si falla la voz en línea. */}
+            <div className="space-y-1.5">
               <label className="text-xs text-gray-300 font-medium flex items-center justify-between">
-                <span>{speechConfig.voicePriority?.includes('edge') ? '🖥️ Voces Edge (la voz exacta también se elige en su puesto):' : '🖥️ Voces Edge del Navegador:'}</span>
+                <span>🖥️ Voces locales del navegador (respaldo si falla la voz en línea):</span>
                 <span className="text-[10px] text-gray-400 font-mono">
-                  {browserVoices.length > 0 ? `${browserVoices.length} voces detectadas` : 'Cargando voces...'}
+                  {browserVoices.length > 0 ? `${browserVoices.length} voces locales detectadas` : 'Cargando voces locales...'}
                 </span>
               </label>
 
@@ -2626,15 +2651,15 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   onChange={(e) => onUpdateSpeechConfig({ voiceURI: e.target.value })}
                   className="flex-1 bg-black/80 border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:border-red-500 focus:outline-none cursor-pointer truncate"
                 >
-                  <option value="auto">⭐ Automático: Microsoft Edge Natural / Mejor Voz en Español</option>
+                  <option value="auto">⭐ Automático: mejor voz local en español</option>
                   
-                  {/* Group 1: Microsoft Edge Online / Natural Voices */}
+                  {/* Grupo 1: voces Natural / en línea que el navegador exponga */}
                   {browserVoices.filter(v => /online.*natural|microsoft.*natural|natural/i.test(v.name)).length > 0 && (
-                    <optgroup label="🌟 Microsoft Edge 'Leer en voz alta' (Natural / Neural - Entonación Fija)">
+                    <optgroup label="🌟 Voces Natural expuestas por el navegador">
                       {browserVoices
                         .filter(v => /online.*natural|microsoft.*natural|natural/i.test(v.name))
                         .map(v => (
-                          <option key={v.name} value={v.name}>
+                          <option key={`${v.voiceURI}-${v.name}`} value={v.name}>
                             {v.name} ({v.lang})
                           </option>
                         ))}
@@ -2643,11 +2668,11 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 
                   {/* Group 2: Other Spanish Voices */}
                   {browserVoices.filter(v => (v.lang.startsWith('es') || /spanish/i.test(v.name)) && !(/online.*natural|microsoft.*natural|natural/i.test(v.name))).length > 0 && (
-                    <optgroup label="⚡ Voces en Español del Sistema y Microsoft (Control Total de Tono Grave/Agudo)">
+                    <optgroup label="⚡ Voces locales en Español (Windows / navegador)">
                       {browserVoices
                         .filter(v => (v.lang.startsWith('es') || /spanish/i.test(v.name)) && !(/online.*natural|microsoft.*natural|natural/i.test(v.name)))
                         .map(v => (
-                          <option key={v.name} value={v.name}>
+                          <option key={`${v.voiceURI}-${v.name}`} value={v.name}>
                             {v.name} ({v.lang})
                           </option>
                         ))}
@@ -2656,12 +2681,11 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
 
                   {/* Group 3: All other browser voices */}
                   {browserVoices.filter(v => !v.lang.startsWith('es') && !/spanish/i.test(v.name) && !(/online.*natural|microsoft.*natural|natural/i.test(v.name))).length > 0 && (
-                    <optgroup label="🌐 Otras Voces del Navegador">
+                    <optgroup label="🌐 Otras voces locales (todas las disponibles)">
                       {browserVoices
-                        .filter(v => !v.lang.startsWith('es') && !/spanish/i.test(v.name))
-                        .slice(0, 25)
+                        .filter(v => !v.lang.startsWith('es') && !/spanish/i.test(v.name) && !(/online.*natural|microsoft.*natural|natural/i.test(v.name)))
                         .map(v => (
-                          <option key={v.name} value={v.name}>
+                          <option key={`${v.voiceURI}-${v.name}`} value={v.name}>
                             {v.name} ({v.lang})
                           </option>
                         ))}
@@ -2676,7 +2700,8 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                     setTestingVoice('custom_browser');
                     const speechService = SpeechService.getInstance();
                     speechService.updateConfig(speechConfig);
-                    speechService.speak("Comando recibido. Reproduciendo en SerchTube.");
+                    // Prueba EXCLUSIVAMENTE la voz local seleccionada, sin cadena neuronal.
+                    speechService.speakWithBrowserVoice("Comando recibido. Reproduciendo en SerchTube.");
                     setTimeout(() => setTestingVoice(null), 3000);
                   }}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex-shrink-0 cursor-pointer ${
@@ -2686,9 +2711,13 @@ const SettingsModalComponent: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   <Play size={12} fill="currentColor" />
-                  <span>{testingVoice === 'custom_browser' ? 'Hablando...' : 'Probar Voz'}</span>
+                  <span>{testingVoice === 'custom_browser' ? 'Hablando...' : 'Probar voz local'}</span>
                 </button>
               </div>
+              <p className="text-[10px] text-gray-400 leading-relaxed">
+                Lista completa de las voces locales que expone el navegador.
+                Algunos paquetes instalados dentro de Edge no se exponen por esta vía: las voces neuronales en línea aparecen todas en el selector superior.
+              </p>
             </div>
 
             {/* Sliders: Volume, Rate, Pitch */}

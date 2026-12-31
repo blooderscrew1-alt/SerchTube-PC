@@ -106,8 +106,19 @@ function setProvider(p: string) {
 const MAX_CACHE_ENTRIES = 48;
 const audioCache = new Map<string, Blob>();
 
-function cacheKey(voice: string, style: string, text: string): string {
-  return `${voice}|${style}|${text}`;
+function cacheKey(
+  engine: string,
+  voice: string,
+  elvoice: string,
+  style: string,
+  expr: string,
+  speed: string,
+  text: string
+): string {
+  // Todas las opciones que cambian el audio deben formar parte de la clave.
+  // Si se omite la velocidad, la expresión o el motor, una frase ya escuchada
+  // puede reproducirse con el audio antiguo aunque se elija otra configuración.
+  return `${engine}|${voice}|${elvoice}|${style}|${expr}|${speed}|${text}`;
 }
 
 function cachePut(key: string, blob: Blob) {
@@ -163,7 +174,9 @@ export async function synthesizeNeuralSpeech(text: string, options: NeuralSynthe
   const engine = options.engine || 'gemini';
   const elvoice = options.elvoice || '';
 
-  const key = cacheKey(`${engine}|${voice}|${elvoice}`, style, cleanText);
+  const expr = options.expr || '';
+  const speedKey = String(options.speed ?? 1);
+  const key = cacheKey(engine, voice, elvoice, style, expr, speedKey, cleanText);
   const cached = audioCache.get(key);
   if (cached) return cached;
 
@@ -180,7 +193,7 @@ export async function synthesizeNeuralSpeech(text: string, options: NeuralSynthe
   try {
     const params = new URLSearchParams({ text: cleanText, voice, engine });
     if (style) params.set('style', style);
-    if (options.expr) params.set('expr', options.expr);
+    if (expr) params.set('expr', expr);
     if (elvoice) params.set('elvoice', elvoice);
     if (options.speed && options.speed !== 1) params.set('speed', String(options.speed));
 

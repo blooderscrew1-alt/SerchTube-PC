@@ -18,6 +18,7 @@
     "prueba-prioridad-micro": "tsx scripts/prueba-prioridad-micro.ts",
     "prueba-armonia": "node scripts/prueba-armonia-micro.mjs",
     "prueba-google-voz": "tsx scripts/prueba-google-voz.ts",
+    "prueba-edge-tts": "tsx scripts/prueba-edge-tts.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "preview": "vite preview",
