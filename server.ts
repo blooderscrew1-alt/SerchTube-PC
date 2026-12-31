@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import os from "os";
 import fs from "fs";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import zlib from "zlib";
 import { exec, spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
@@ -2414,11 +2414,17 @@ async function startServer() {
   // voces locales del navegador (mucho mejores).
   let geminiQuotaDeadUntil = 0;
 
-  // Presupuestos de tiempo: una clave colgada o lenta no debe hacer esperar al usuario
-  const TTS_GEMINI_ATTEMPT_MS = 9000;   // por intento (por clave)
-  const TTS_GEMINI_BUDGET_MS = 14000;   // total para Gemini antes de pasar al respaldo
-  const TTS_ELEVEN_ATTEMPT_MS = 12000;  // por intento (por clave de ElevenLabs)
-  const TTS_TRANSLATE_MS = 7000;        // por trozo del respaldo gratuito
+  // Presupuestos de tiempo: una clave colgada o lenta no debe hacer esperar al usuario.
+  // Antes: 9 s por clave y 14 s en total, en serie; un timeout de la primera clave
+  // gastaba 9 s y aun así esperaba 5 s más con la siguiente (14 s de silencio).
+  // Ahora las claves se lanzan de forma escalonada (hedging): la siguiente empieza
+  // si la anterior no respondió en TTS_GEMINI_HEDGE_MS y gana la primera que devuelva
+  // audio. El presupuesto total baja a 9.5 s y el cliente espera 12 s como máximo.
+  const TTS_GEMINI_ATTEMPT_MS = 7000;    // por intento (por clave)
+  const TTS_GEMINI_HEDGE_MS = 3200;      // retraso antes de lanzar la siguiente clave
+  const TTS_GEMINI_BUDGET_MS = 9500;     // total para Gemini antes de pasar al respaldo
+  const TTS_ELEVEN_ATTEMPT_MS = 12000;   // por intento (por clave de ElevenLabs)
+  const TTS_TRANSLATE_MS = 7000;         // por trozo del respaldo gratuito
 
   /** Rechaza si la promesa no termina en `ms` (evita cuelgues de red). */
   function conLimite<T>(promesa: Promise<T>, ms: number, etiqueta: string): Promise<T> {
@@ -2434,7 +2440,7 @@ async function startServer() {
   // Sin esto, CADA síntesis reintentaba las 10 claves una por una y el botón
   // "Probar" tardaba un minuto o no sonaba. Una clave marcada se salta 10 min.
   const KEY_DEAD_TTL_MS = 10 * 60 * 1000;    // cuota agotada (diaria o mensual)
-  const KEY_RATE_TTL_MS = 60 * 1000;         // limite temporal de ritmo o fallo de red
+  const KEY_RATE_TTL_MS = 20 * 1000;         // limite temporal de ritmo, timeout o fallo de red
   const KEY_INVALID_TTL_MS = 30 * 60 * 1000; // clave invalida o revocada
   type MotivoClave = 'quota' | 'rate' | 'invalid';
   interface EstadoClave { hasta: number; motivo: MotivoClave; detalle: string }
@@ -2611,8 +2617,51 @@ async function startServer() {
     return null;
   }
 
-  const ttsAudioCache = new Map<string, { body: Buffer; contentType: string }>();
-  const TTS_CACHE_MAX = 96;
+  type TtsCacheEntry = { body: Buffer; contentType: string; provider: string };
+  const ttsAudioCache = new Map<string, TtsCacheEntry>();
+  const TTS_CACHE_MAX = 160;
+  // Caché en disco: las frases ya sintetizadas siguen siendo instantáneas tras
+  // reiniciar el servidor (antes solo vivían en memoria y se perdían al cerrar).
+  const TTS_DISK_CACHE_DIR = path.join(process.cwd(), ".serchtube-runtime", "tts-cache");
+  const TTS_DISK_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+  let ttsDiskCacheReady = false;
+  function ttsCacheHash(key: string): string {
+    return createHash("sha1").update(key).digest("hex");
+  }
+  function readTtsDiskCache(key: string): TtsCacheEntry | null {
+    try {
+      const file = path.join(TTS_DISK_CACHE_DIR, `${ttsCacheHash(key)}.json`);
+      if (!fs.existsSync(file)) return null;
+      const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (!raw || typeof raw.body !== "string" || !raw.contentType) return null;
+      if (raw.createdAt && Date.now() - raw.createdAt > 7 * 24 * 60 * 60 * 1000) return null;
+      const body = Buffer.from(raw.body, "base64");
+      if (body.length < 100) return null;
+      return { body, contentType: String(raw.contentType), provider: String(raw.provider || "cache") };
+    } catch (_) {
+      return null;
+    }
+  }
+  function writeTtsDiskCache(key: string, entry: TtsCacheEntry) {
+    if (entry.body.length > TTS_DISK_CACHE_MAX_BYTES) return;
+    try {
+      if (!ttsDiskCacheReady) {
+        fs.mkdirSync(TTS_DISK_CACHE_DIR, { recursive: true });
+        ttsDiskCacheReady = true;
+      }
+      const file = path.join(TTS_DISK_CACHE_DIR, `${ttsCacheHash(key)}.json`);
+      const payload = JSON.stringify({
+        createdAt: Date.now(),
+        contentType: entry.contentType,
+        provider: entry.provider,
+        body: entry.body.toString("base64")
+      });
+      // Asíncrono para no bloquear la respuesta HTTP con audios grandes.
+      fs.promises.writeFile(file, payload, "utf8").catch(() => {});
+    } catch (_) {}
+  }
+  // Peticiones idénticas simultáneas comparten una sola síntesis.
+  const ttsInFlight = new Map<string, Promise<{ result: TtsCacheEntry }>>();
 
   function pcmBufferToWav(pcm: Buffer, sampleRate = 24000, channels = 1, bitsPerSample = 16): Buffer {
     const blockAlign = channels * (bitsPerSample / 8);
@@ -2685,75 +2734,162 @@ async function startServer() {
     if (!GoogleGenAIImport) GoogleGenAIImport = import("@google/genai");
     const { GoogleGenAI } = await GoogleGenAIImport;
 
-    let aliveCount = 0;
+    // Claves vivas en orden de rotación (las marcadas sin cuota se saltan).
+    const alive: number[] = [];
     for (let k = 0; k < geminiTtsKeys.length; k++) {
       const keyIdx = (workingKeyIdx + k) % geminiTtsKeys.length;
-      const apiKey = geminiTtsKeys[keyIdx];
-      if (isKeyDead(geminiKeyState, apiKey)) continue; // sin cuota hace poco: no reintentar
-      aliveCount++;
-      const transcurrido = Date.now() - inicio;
-      if (transcurrido > budgetMs) {
-        console.warn(`[TTS] Gemini sin respuesta en ${transcurrido} ms: se pasa al respaldo`);
-        break;
-      }
-      const restante = Math.min(TTS_GEMINI_ATTEMPT_MS, Math.max(2000, budgetMs - transcurrido));
-      try {
+      if (!isKeyDead(geminiKeyState, geminiTtsKeys[keyIdx])) alive.push(keyIdx);
+    }
+    if (alive.length === 0) {
+      if (geminiQuotaDeadUntil > Date.now()) geminiKeysExhausted = true;
+      console.warn("[TTS] Todas las claves Gemini marcadas muertas: fallo rápido sin reintentos");
+      return null;
+    }
+
+    type Intento =
+      | { ok: true; body: Buffer; contentType: string; keyIdx: number }
+      | { ok: false };
+    type Resultado = { body: Buffer; contentType: string } | null;
+
+    // Hedging: se lanza la primera clave; si tarda más de TTS_GEMINI_HEDGE_MS
+    // (o falla), se lanza la siguiente en paralelo. Gana la primera que devuelva
+    // audio y las demás se abortan. Así un timeout ya no suma 9 s + 5 s en serie.
+    const resultado = await new Promise<Resultado>((resolve) => {
+      let settled = false;
+      let nextStart = 0;
+      let pending = 0;
+      const controllers = new Set<AbortController>();
+      let hedgeTimer: any = null;
+      let deadlineTimer: any = null;
+
+      const finish = (res: Resultado) => {
+        if (settled) return;
+        settled = true;
+        if (hedgeTimer) clearTimeout(hedgeTimer);
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        for (const c of controllers) { try { c.abort(); } catch (_) {} }
+        controllers.clear();
+        if (!res) {
+          if (!sawQuota && geminiQuotaDeadUntil > Date.now()) sawQuota = true;
+          geminiKeysExhausted = sawQuota;
+          if (sawQuota) {
+            console.warn(`[TTS] ${geminiTtsKeys.length} clave(s) sin cuota disponible. ${sawReject ? "Algunas además inválidas." : ""}`);
+          }
+          console.warn(`[TTS] Gemini sin audio en ${Date.now() - inicio} ms: se pasa al respaldo`);
+        }
+        resolve(res);
+      };
+
+      const scheduleHedge = () => {
+        if (hedgeTimer) clearTimeout(hedgeTimer);
+        if (settled || nextStart >= alive.length) return;
+        const restante = budgetMs - (Date.now() - inicio);
+        if (restante <= 400) return;
+        hedgeTimer = setTimeout(() => {
+          if (settled) return;
+          if (nextStart < alive.length && Date.now() - inicio < budgetMs) launch();
+        }, Math.max(0, Math.min(TTS_GEMINI_HEDGE_MS, restante - 300)));
+      };
+
+      const lanzarSiguiente = () => {
+        if (settled) return;
+        if (nextStart < alive.length && Date.now() - inicio < budgetMs - 400) launch();
+        else if (pending === 0) finish(null);
+      };
+
+      const launch = () => {
+        if (settled || nextStart >= alive.length) {
+          if (pending === 0) finish(null);
+          return;
+        }
+        if (Date.now() - inicio >= budgetMs) {
+          if (pending === 0) finish(null);
+          return;
+        }
+        const keyIdx = alive[nextStart++];
+        const apiKey = geminiTtsKeys[keyIdx];
+        if (isKeyDead(geminiKeyState, apiKey)) {
+          lanzarSiguiente();
+          return;
+        }
+        pending++;
+        const ctrl = new AbortController();
+        controllers.add(ctrl);
+        const restante = Math.max(600, Math.min(TTS_GEMINI_ATTEMPT_MS, budgetMs - (Date.now() - inicio)));
+        let timedOut = false;
+        const timeout = setTimeout(() => {
+          timedOut = true;
+          try { ctrl.abort(); } catch (_) {}
+        }, restante);
+
         const ai = new GoogleGenAI({ apiKey });
-        const response = await conLimite<any>(ai.models.generateContent({
+        Promise.resolve(ai.models.generateContent({
           model: GEMINI_TTS_MODELS[0],
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           config: {
             responseModalities: ["AUDIO"],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+            abortSignal: ctrl.signal
           } as any
-        }), restante, "Gemini TTS");
-        const part = response.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
-        const b64 = (part as any)?.inlineData?.data;
-        if (!b64) {
-          // Cuota de audio agotada: Google responde 200 sin pista de audio
-          lastGeminiTtsError = "respuesta sin audio";
-          console.warn(`[TTS] Clave #${keyIdx + 1} sin audio (cuota agotada probablemente)`);
-          sawQuota = true;
-          markKeyDead(geminiKeyState, apiKey, 'quota', "respuesta sin audio");
-          geminiQuotaDeadUntil = Date.now() + KEY_DEAD_TTL_MS;
-          continue;
-        }
-        workingKeyIdx = keyIdx;
-        geminiKeysExhausted = false;
-        geminiQuotaDeadUntil = 0; // volvio a funcionar: se limpia el estado de cuota
-        const rateMatch = /rate=(\d+)/.exec((part as any)?.inlineData?.mimeType || "");
-        const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-        return { body: pcmBufferToWav(Buffer.from(b64, "base64"), sampleRate), contentType: "audio/wav" };
-      } catch (err: any) {
-        lastGeminiTtsError = err?.message || "";
-        console.warn(`[TTS] Clave #${keyIdx + 1} falló:`, lastGeminiTtsError.slice(0, 200));
-        if (/API_KEY_INVALID|API key not valid|401|403/.test(lastGeminiTtsError)) {
-          sawReject = true;
-          markKeyDead(geminiKeyState, apiKey, 'invalid', lastGeminiTtsError);
-        } else if (/RESOURCE_EXHAUSTED|429|quota/i.test(lastGeminiTtsError)) {
-          sawQuota = true;
-          markKeyDead(geminiKeyState, apiKey, 'quota', lastGeminiTtsError);
-          geminiQuotaDeadUntil = Date.now() + KEY_DEAD_TTL_MS;
-        } else {
-          // Tiempo agotado o fallo de red: marca corta para rotar ya a la siguiente
-          // clave del mismo modelo sin castigar a la que se colgó.
-          markKeyDead(geminiKeyState, apiKey, 'rate', lastGeminiTtsError);
-        }
-      }
-    }
+        })).then((response: any) => {
+          clearTimeout(timeout);
+          controllers.delete(ctrl);
+          if (settled) return;
+          pending--;
+          const part = response?.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
+          const b64 = (part as any)?.inlineData?.data;
+          if (!b64) {
+            // Cuota de audio agotada: Google responde 200 sin pista de audio
+            lastGeminiTtsError = "respuesta sin audio";
+            console.warn(`[TTS] Clave #${keyIdx + 1} sin audio (cuota agotada probablemente)`);
+            sawQuota = true;
+            markKeyDead(geminiKeyState, apiKey, 'quota', "respuesta sin audio");
+            geminiQuotaDeadUntil = Date.now() + KEY_DEAD_TTL_MS;
+            lanzarSiguiente();
+            return;
+          }
+          workingKeyIdx = keyIdx;
+          geminiKeysExhausted = false;
+          geminiQuotaDeadUntil = 0; // volvio a funcionar: se limpia el estado de cuota
+          const rateMatch = /rate=(\d+)/.exec((part as any)?.inlineData?.mimeType || "");
+          const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          finish({ body: pcmBufferToWav(Buffer.from(b64, "base64"), sampleRate), contentType: "audio/wav" });
+        }).catch((err: any) => {
+          clearTimeout(timeout);
+          controllers.delete(ctrl);
+          if (settled) return;
+          pending--;
+          const msg = timedOut
+            ? `Gemini TTS: sin respuesta en ${restante} ms`
+            : (err?.message || err?.name || "error de red");
+          lastGeminiTtsError = msg;
+          console.warn(`[TTS] Clave #${keyIdx + 1} falló:`, msg.slice(0, 200));
+          if (/API_KEY_INVALID|API key not valid|401|403/.test(msg)) {
+            sawReject = true;
+            markKeyDead(geminiKeyState, apiKey, 'invalid', msg);
+          } else if (/RESOURCE_EXHAUSTED|429|quota/i.test(msg)) {
+            sawQuota = true;
+            markKeyDead(geminiKeyState, apiKey, 'quota', msg);
+            geminiQuotaDeadUntil = Date.now() + KEY_DEAD_TTL_MS;
+          } else {
+            // Tiempo agotado o fallo de red: marca corta para rotar ya a la siguiente
+            // clave del mismo modelo sin castigar a la que se colgó.
+            markKeyDead(geminiKeyState, apiKey, 'rate', msg);
+          }
+          lanzarSiguiente();
+        });
 
-    // Solo consideramos "cuota agotada" si alguna clave alcanzó su límite
-    // (si todas fueron rechazadas por inválidas, dejamos pasar al respaldo básico)
-    // OJO: si todas las claves ya estaban marcadas como muertas, el bucle no corre
-    // (aliveCount = 0) y antes se perdía el estado de cuota: ahora se conserva.
-    if (!sawQuota && aliveCount === 0 && geminiQuotaDeadUntil > Date.now()) sawQuota = true;
-    geminiKeysExhausted = sawQuota;
-    if (sawQuota) {
-      console.warn(`[TTS] ${geminiTtsKeys.length} clave(s) sin cuota disponible. ${sawReject ? "Algunas además inválidas." : ""}`);
-    }
-    if (aliveCount === 0) {
-      console.warn("[TTS] Todas las claves Gemini marcadas muertas: fallo rápido sin reintentos");
-    }
+        // Si esta clave sigue pendiente pasado el retraso de hedging, arranca la siguiente.
+        scheduleHedge();
+      };
+
+      deadlineTimer = setTimeout(() => finish(null), Math.max(500, budgetMs));
+      launch();
+      // Si solo hay una clave, el temporizador de hedging no hará nada.
+      if (nextStart >= alive.length && pending === 0) finish(null);
+    });
+
+    if (resultado) return resultado;
     return null;
   }
 
@@ -2998,102 +3134,143 @@ async function startServer() {
       if (!text) return res.status(400).json({ error: "Falta el parámetro text" });
 
       const cacheKey = `${engine}|${voice}|${elvoice}|${edgevoice}|${exprBase}|${speed}|${style}|${text}`;
+      const guardarEnMemoria = (entry: TtsCacheEntry) => {
+        if (ttsAudioCache.size >= TTS_CACHE_MAX) {
+          const oldest = ttsAudioCache.keys().next().value;
+          if (oldest !== undefined) ttsAudioCache.delete(oldest);
+        }
+        ttsAudioCache.set(cacheKey, entry);
+      };
       const cached = ttsAudioCache.get(cacheKey);
       if (cached) {
-        res.set({ "Content-Type": cached.contentType, "X-TTS-Cache": "hit", "X-TTS-Ms": String(Date.now() - t0) });
+        res.set({
+          "Content-Type": cached.contentType,
+          "X-TTS-Provider": cached.provider,
+          "X-TTS-Cache": "hit",
+          "X-TTS-Ms": String(Date.now() - t0),
+          "Cache-Control": "public, max-age=86400"
+        });
         return res.send(cached.body);
       }
-
-      let result: { body: Buffer; contentType: string } | null = null;
-      let provider = "none";
-
-      // ── Selección de modelo y rotación de claves ─────────────────────────────
-      // 1) Primero el modelo pedido por el cliente y, dentro de él, se rota por
-      //    TODAS las claves guardadas (hasta 10) saltando las que estén sin cuota.
-      // 2) Si ese modelo no tiene claves propias configuradas, se prueba el otro
-      //    modelo que sí tenga claves (pasar al siguiente modelo de la lista).
-      // 3) Si el cliente pidió un motor concreto y ninguno pudo sintetizar, se
-      //    responde 503 para que pruebe el siguiente modelo de SU lista de
-      //    prioridad. Fundamental: nunca se devuelve Google Translate como si
-      //    fuera la voz elegida; eso hacía que "siempre sonara la misma voz".
-      //    Google Translate queda solo para llamadas antiguas sin `engine`.
-      const orden: Array<'elevenlabs' | 'gemini' | 'edge'> = engine === 'edge'
-        ? ['edge']
-        : engine === 'elevenlabs'
-          ? ['elevenlabs', 'gemini', 'edge']
-          : engine === 'gemini'
-            ? ['gemini', 'elevenlabs', 'edge']
-            : ((elvoice && elevenLabsKeys.length > 0) ? ['elevenlabs', 'gemini', 'edge'] : ['gemini', 'elevenlabs', 'edge']);
-
-      for (const modelo of orden) {
-        if (modelo === 'edge') {
-          // Voz neuronal en linea de Edge: sin clave y sin costo. Con etiquetas de
-          // expresion se manda un <prosody> por tramo (lo unico que acepta el servicio).
-          const baseRate = Math.max(-50, Math.min(50, Math.round((speed - 1) * 100)));
-          const cuerpo = (conEtiquetas || expresionBase)
-            ? ssmlEdgeSegmentos(interpretado.segmentos, baseRate, expresionBase)
-            : undefined;
-          result = await synthesizeWithEdgeReadAloud(textoLimpio, edgevoice || voice, speed, cuerpo);
-          if (result) { provider = 'edge'; break; }
-        } else if (modelo === 'elevenlabs') {
-          if (elevenLabsKeys.length === 0 || !elvoice) continue;
-          result = await synthesizeWithElevenLabs(textoLimpio, elvoice, speed, interpretado.emociones);
-          if (result) { provider = 'elevenlabs'; break; }
-        } else {
-          if (geminiTtsKeys.length === 0) continue;
-          const restante = Math.max(3000, TTS_GEMINI_BUDGET_MS - (Date.now() - t0));
-          const estiloFinal = (style + estiloDesdeEtiquetas(interpretado.emociones)).trim();
-          result = await synthesizeWithGemini(textoLimpio, voice, estiloFinal, restante);
-          if (result) { provider = 'gemini'; break; }
-        }
+      const cachedDisk = readTtsDiskCache(cacheKey);
+      if (cachedDisk) {
+        guardarEnMemoria(cachedDisk);
+        res.set({
+          "Content-Type": cachedDisk.contentType,
+          "X-TTS-Provider": cachedDisk.provider,
+          "X-TTS-Cache": "disk",
+          "X-TTS-Ms": String(Date.now() - t0),
+          "Cache-Control": "public, max-age=86400"
+        });
+        return res.send(cachedDisk.body);
       }
 
-      const hayClaves = geminiTtsKeys.length > 0 || (elevenLabsKeys.length > 0 && !!elvoice);
-      if (!result && (engine || hayClaves)) {
-        // El motor solicitado no pudo generar audio (p. ej. Edge respondió 403).
-        // Devolver error permite al cliente usar la siguiente voz de su cadena
-        // (o la voz local seleccionada) en vez de reproducir otra voz distinta.
-        const motivo = engine === 'edge'
-          ? 'edge-unavailable'
-          : (geminiKeysExhausted || elevenLabsQuotaExhausted) ? 'quota' : 'error';
-        console.warn(`[TTS] Motor "${engine || 'auto'}" sin audio (${motivo}) en ${Date.now() - t0} ms: el cliente pasa al siguiente modelo`);
-        res.set("X-TTS-Provider", "browser-fallback");
-        res.set("X-TTS-Reason", motivo);
-        return res.status(503).json({ error: "El motor de voz solicitado no está disponible ahora mismo" });
+      // Peticiones idénticas simultáneas (p. ej. dos nodos pidiendo la misma
+      // frase) comparten una sola síntesis en vez de duplicar la espera/cuota.
+      let job = ttsInFlight.get(cacheKey);
+      if (!job) {
+        job = (async () => {
+          let result: { body: Buffer; contentType: string } | null = null;
+          let provider = "none";
+
+          // ── Selección de modelo y rotación de claves ─────────────────────────────
+          // 1) Primero el modelo pedido por el cliente y, dentro de él, se rota por
+          //    TODAS las claves guardadas (hasta 10) saltando las que estén sin cuota.
+          // 2) Si ese modelo no tiene claves propias configuradas, se prueba el otro
+          //    modelo que sí tenga claves (pasar al siguiente modelo de la lista).
+          // 3) Si el cliente pidió un motor concreto y ninguno pudo sintetizar, se
+          //    responde 503 para que pruebe el siguiente modelo de SU lista de
+          //    prioridad. Fundamental: nunca se devuelve Google Translate como si
+          //    fuera la voz elegida; eso hacía que "siempre sonara la misma voz".
+          //    Google Translate queda solo para llamadas antiguas sin `engine`.
+          const orden: Array<'elevenlabs' | 'gemini' | 'edge'> = engine === 'edge'
+            ? ['edge']
+            : engine === 'elevenlabs'
+              ? ['elevenlabs', 'gemini', 'edge']
+              : engine === 'gemini'
+                ? ['gemini', 'elevenlabs', 'edge']
+                : ((elvoice && elevenLabsKeys.length > 0) ? ['elevenlabs', 'gemini', 'edge'] : ['gemini', 'elevenlabs', 'edge']);
+
+          for (const modelo of orden) {
+            if (modelo === 'edge') {
+              // Voz neuronal en linea de Edge: sin clave y sin costo. Con etiquetas de
+              // expresion se manda un <prosody> por tramo (lo unico que acepta el servicio).
+              const baseRate = Math.max(-50, Math.min(50, Math.round((speed - 1) * 100)));
+              const cuerpo = (conEtiquetas || expresionBase)
+                ? ssmlEdgeSegmentos(interpretado.segmentos, baseRate, expresionBase)
+                : undefined;
+              result = await synthesizeWithEdgeReadAloud(textoLimpio, edgevoice || voice, speed, cuerpo);
+              if (result) { provider = 'edge'; break; }
+            } else if (modelo === 'elevenlabs') {
+              if (elevenLabsKeys.length === 0 || !elvoice) continue;
+              result = await synthesizeWithElevenLabs(textoLimpio, elvoice, speed, interpretado.emociones);
+              if (result) { provider = 'elevenlabs'; break; }
+            } else {
+              if (geminiTtsKeys.length === 0) continue;
+              const restante = Math.max(1500, TTS_GEMINI_BUDGET_MS - (Date.now() - t0));
+              const estiloFinal = (style + estiloDesdeEtiquetas(interpretado.emociones)).trim();
+              result = await synthesizeWithGemini(textoLimpio, voice, estiloFinal, restante);
+              if (result) { provider = 'gemini'; break; }
+            }
+          }
+
+          const hayClaves = geminiTtsKeys.length > 0 || (elevenLabsKeys.length > 0 && !!elvoice);
+          if (!result && (engine || hayClaves)) {
+            // El motor solicitado no pudo generar audio (p. ej. Edge respondió 403).
+            // Devolver error permite al cliente usar la siguiente voz de su cadena
+            // (o la voz local seleccionada) en vez de reproducir otra voz distinta.
+            const motivo = engine === 'edge'
+              ? 'edge-unavailable'
+              : (geminiKeysExhausted || elevenLabsQuotaExhausted) ? 'quota' : 'error';
+            console.warn(`[TTS] Motor "${engine || 'auto'}" sin audio (${motivo}) en ${Date.now() - t0} ms: el cliente pasa al siguiente modelo`);
+            throw Object.assign(new Error("El motor de voz solicitado no está disponible ahora mismo"), {
+              ttsStatus: 503,
+              ttsReason: motivo
+            });
+          }
+
+          if (!result) {
+            // Compatibilidad con llamadas antiguas sin `engine`: respaldo gratuito
+            // de Google Translate. La app actual siempre envía un motor concreto.
+            // Los trozos se piden EN PARALELO: en serie una frase larga tardaba varios segundos.
+            const chunks = splitTextForTts(textoLimpio);
+            const partes = await Promise.all(
+              chunks.map((chunk) => fetchGoogleTranslateTts(chunk).catch((e) => {
+                console.warn("[TTS] Trozo de Google Translate falló:", e?.message);
+                return null;
+              }))
+            );
+            const buffers = partes.filter((b): b is Buffer => !!b && b.length > 0);
+            if (buffers.length === 0) throw new Error("Google Translate TTS no devolvió audio");
+            result = { body: Buffer.concat(buffers), contentType: "audio/mpeg" };
+            provider = "google-translate";
+          }
+
+          const entry: TtsCacheEntry = { body: result.body, contentType: result.contentType, provider };
+          guardarEnMemoria(entry);
+          writeTtsDiskCache(cacheKey, entry);
+          return { result: entry };
+        })();
+        ttsInFlight.set(cacheKey, job);
+        const limpiar = () => { if (ttsInFlight.get(cacheKey) === job) ttsInFlight.delete(cacheKey); };
+        job.then(limpiar, limpiar);
       }
 
-      if (!result) {
-        // Compatibilidad con llamadas antiguas sin `engine`: respaldo gratuito
-        // de Google Translate. La app actual siempre envía un motor concreto.
-        // Los trozos se piden EN PARALELO: en serie una frase larga tardaba varios segundos.
-        const chunks = splitTextForTts(textoLimpio);
-        const partes = await Promise.all(
-          chunks.map((chunk) => fetchGoogleTranslateTts(chunk).catch((e) => {
-            console.warn("[TTS] Trozo de Google Translate falló:", e?.message);
-            return null;
-          }))
-        );
-        const buffers = partes.filter((b): b is Buffer => !!b && b.length > 0);
-        if (buffers.length === 0) throw new Error("Google Translate TTS no devolvió audio");
-        result = { body: Buffer.concat(buffers), contentType: "audio/mpeg" };
-        provider = "google-translate";
-      }
-
-      if (ttsAudioCache.size >= TTS_CACHE_MAX) {
-        const oldest = ttsAudioCache.keys().next().value;
-        if (oldest !== undefined) ttsAudioCache.delete(oldest);
-      }
-      ttsAudioCache.set(cacheKey, result);
-
+      const { result: entry } = await job;
       res.set({
-        "Content-Type": result.contentType,
-        "X-TTS-Provider": provider,
+        "Content-Type": entry.contentType,
+        "X-TTS-Provider": entry.provider,
         "X-TTS-Ms": String(Date.now() - t0),
         "Cache-Control": "public, max-age=86400"
       });
-      console.log(`[TTS] ${provider} · ${text.length} caracteres · ${Date.now() - t0} ms`);
-      return res.send(result.body);
+      console.log(`[TTS] ${entry.provider} · ${text.length} caracteres · ${Date.now() - t0} ms`);
+      return res.send(entry.body);
     } catch (err: any) {
+      if (err?.ttsStatus === 503) {
+        res.set("X-TTS-Provider", "browser-fallback");
+        res.set("X-TTS-Reason", String(err.ttsReason || 'error'));
+        return res.status(503).json({ error: "El motor de voz solicitado no está disponible ahora mismo" });
+      }
       console.warn("[TTS] Error generando voz:", err?.message);
       return res.status(502).json({ error: "TTS no disponible" });
     }

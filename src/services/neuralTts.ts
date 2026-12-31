@@ -103,8 +103,44 @@ function setProvider(p: string) {
 // Caché de audio (respuestas repetidas suenan al instante)
 // ---------------------------------------------------------------------------
 
-const MAX_CACHE_ENTRIES = 48;
+const MAX_CACHE_ENTRIES = 80;
 const audioCache = new Map<string, Blob>();
+/** Peticiones idénticas en curso comparten el mismo fetch (evita duplicar espera). */
+const inFlight = new Map<string, Promise<Blob>>();
+const PERSISTENT_CACHE_NAME = 'serchtube-tts-v1';
+const PERSISTENT_CACHE_PREFIX = '/__serchtube_tts_cache__/';
+
+function persistentCacheAvailable(): boolean {
+  return typeof caches !== 'undefined' && typeof window !== 'undefined';
+}
+
+async function persistentCacheGet(key: string): Promise<Blob | null> {
+  if (!persistentCacheAvailable()) return null;
+  try {
+    const cache = await caches.open(PERSISTENT_CACHE_NAME);
+    const req = new Request(`${window.location.origin}${PERSISTENT_CACHE_PREFIX}${encodeURIComponent(key)}`);
+    const res = await cache.match(req);
+    if (!res) return null;
+    const blob = await res.blob();
+    return blob.size >= 100 ? blob : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function persistentCachePut(key: string, blob: Blob) {
+  if (!persistentCacheAvailable()) return;
+  try {
+    const cache = await caches.open(PERSISTENT_CACHE_NAME);
+    const req = new Request(`${window.location.origin}${PERSISTENT_CACHE_PREFIX}${encodeURIComponent(key)}`);
+    await cache.put(req, new Response(blob, {
+      headers: {
+        'Content-Type': blob.type || 'audio/wav',
+        'Cache-Control': 'public, max-age=604800'
+      }
+    }));
+  } catch (_) {}
+}
 
 function cacheKey(
   engine: string,
@@ -122,11 +158,57 @@ function cacheKey(
 }
 
 function cachePut(key: string, blob: Blob) {
+  if (audioCache.has(key)) audioCache.delete(key);
   if (audioCache.size >= MAX_CACHE_ENTRIES) {
     const oldest = audioCache.keys().next().value;
     if (oldest !== undefined) audioCache.delete(oldest);
   }
   audioCache.set(key, blob);
+}
+
+/**
+ * Parte un texto largo en tramos cortos (<= maxLen) por frases o comas.
+ * Gemini TTS no transmite audio mientras genera: el tiempo de espera crece con
+ * el largo del texto. Sintetizar solo la primera frase permite empezar a oír la
+ * voz en 1-2 s mientras el resto se genera en paralelo/en segundo plano.
+ * Los textos cortos (la mayoría de respuestas) quedan en un único tramo.
+ */
+export function splitTextForNeuralTts(text: string, maxLen = 140): string[] {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const units: string[] = [];
+  const sentences = clean.match(/[^.!?…;:\n]+[.!?…;:]*\s*/g) || [clean];
+  for (const raw of sentences) {
+    let s = raw.trim();
+    while (s.length > maxLen) {
+      let cut = -1;
+      for (const sep of [', ', '; ', ': ', ' - ', ' ']) {
+        const idx = s.lastIndexOf(sep, maxLen);
+        if (idx > cut) cut = idx + (sep === ' ' ? 1 : sep.trim().length);
+      }
+      if (cut <= 0) cut = maxLen;
+      const piece = s.slice(0, cut).trim();
+      if (piece) units.push(piece);
+      s = s.slice(cut).trim();
+    }
+    if (s) units.push(s);
+  }
+
+  const parts: string[] = [];
+  let current = '';
+  for (const unit of units) {
+    const candidate = current ? `${current} ${unit}` : unit;
+    if (candidate.length <= maxLen) {
+      current = candidate;
+    } else {
+      if (current) parts.push(current);
+      current = unit;
+    }
+  }
+  if (current) parts.push(current);
+  return parts.length > 0 ? parts : [clean];
 }
 
 // ---------------------------------------------------------------------------
@@ -180,39 +262,64 @@ export async function synthesizeNeuralSpeech(text: string, options: NeuralSynthe
   const cached = audioCache.get(key);
   if (cached) return cached;
 
-  const controller = new AbortController();
-  const t0 = Date.now();
-  // El servidor tiene su propio presupuesto (Gemini 14 s y luego respaldo): el
-  // cliente espera un poco mas y, si no llega nada, la cadena pasa a la voz local.
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? (engine === 'gemini' ? 18000 : 15000));
-  // Cancelación cooperativa: si llega una orden más nueva, aborta el fetch
-  const abortPoll = options.shouldAbort
-    ? setInterval(() => { if (options.shouldAbort!()) controller.abort(); }, 250)
-    : null;
+  // Si otra locución está pidiendo exactamente el mismo audio, esperar esa
+  // misma petición en vez de lanzar otra síntesis.
+  const existing = inFlight.get(key);
+  if (existing) return existing;
 
-  try {
-    const params = new URLSearchParams({ text: cleanText, voice, engine });
-    if (style) params.set('style', style);
-    if (expr) params.set('expr', expr);
-    if (elvoice) params.set('elvoice', elvoice);
-    if (options.speed && options.speed !== 1) params.set('speed', String(options.speed));
+  const run = (async (): Promise<Blob> => {
+    // Caché persistente del navegador (Cache Storage): sobrevive recargas y
+    // reinicios, así que una frase ya escuchada suena al instante.
+    const persisted = await persistentCacheGet(key);
+    if (persisted) {
+      cachePut(key, persisted);
+      console.log(`[TTS] ${engine} servido desde caché persistente (${persisted.size} bytes)`);
+      return persisted;
+    }
 
-    const res = await fetch(`/api/tts?${params.toString()}`, { signal: controller.signal });
-    if (!res.ok) {
-      throw new Error(`Servidor TTS respondió HTTP ${res.status}`);
+    const controller = new AbortController();
+    const t0 = Date.now();
+    // El servidor tiene su propio presupuesto (Gemini 9.5 s máx. con hedging y
+    // luego respaldo): el cliente espera 12 s y, si no llega nada, pasa a la
+    // siguiente voz de la cadena en vez de quedarse colgado.
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? (engine === 'gemini' ? 12000 : 15000));
+    // Cancelación cooperativa: si llega una orden más nueva, aborta el fetch
+    const abortPoll = options.shouldAbort
+      ? setInterval(() => { if (options.shouldAbort!()) controller.abort(); }, 150)
+      : null;
+
+    try {
+      const params = new URLSearchParams({ text: cleanText, voice, engine });
+      if (style) params.set('style', style);
+      if (expr) params.set('expr', expr);
+      if (elvoice) params.set('elvoice', elvoice);
+      if (options.speed && options.speed !== 1) params.set('speed', String(options.speed));
+
+      const res = await fetch(`/api/tts?${params.toString()}`, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`Servidor TTS respondió HTTP ${res.status}`);
+      }
+      const proveedor = res.headers.get('X-TTS-Provider') || 'desconocido';
+      setProvider(proveedor);
+      const blob = await res.blob();
+      if (blob.size < 100) {
+        throw new Error('Respuesta TTS vacía o inválida');
+      }
+      const msServidor = res.headers.get('X-TTS-Ms');
+      const cacheHit = res.headers.get('X-TTS-Cache');
+      console.log(`[TTS] ${engine} listo en ${Date.now() - t0} ms (proveedor: ${proveedor}${msServidor ? `, servidor: ${msServidor} ms` : ''}${cacheHit ? `, caché: ${cacheHit}` : ''})`);
+      cachePut(key, blob);
+      // Guardar en segundo plano para no retrasar el inicio de la reproducción.
+      void persistentCachePut(key, blob);
+      return blob;
+    } finally {
+      clearTimeout(timeout);
+      if (abortPoll) clearInterval(abortPoll);
     }
-    const proveedor = res.headers.get('X-TTS-Provider') || 'desconocido';
-    setProvider(proveedor);
-    const blob = await res.blob();
-    if (blob.size < 100) {
-      throw new Error('Respuesta TTS vacía o inválida');
-    }
-    const msServidor = res.headers.get('X-TTS-Ms');
-    console.log(`[TTS] ${engine} listo en ${Date.now() - t0} ms (proveedor: ${proveedor}${msServidor ? `, servidor: ${msServidor} ms` : ''})`);
-    cachePut(key, blob);
-    return blob;
-  } finally {
-    clearTimeout(timeout);
-    if (abortPoll) clearInterval(abortPoll);
-  }
+  })();
+
+  inFlight.set(key, run);
+  const cleanup = () => { if (inFlight.get(key) === run) inFlight.delete(key); };
+  run.then(cleanup, cleanup);
+  return run;
 }

@@ -2,6 +2,7 @@ import { VoicePersonality } from '../types';
 import { AudioEngine } from './audioEngine';
 import {
   synthesizeNeuralSpeech,
+  splitTextForNeuralTts,
   isNeuralTtsSupported,
   DEFAULT_NEURAL_VOICE,
   NEURAL_VOICES,
@@ -1349,9 +1350,82 @@ export class SpeechService {
   }
 
   /**
-   * Sintetiza y reproduce el texto con una voz neuronal ultra-realista de Microsoft
-   * (canal "Leer en voz alta" de Edge). Devuelve false si no se pudo iniciar, para
-   * que el llamador haga fallback a las voces del navegador.
+   * Reproduce un único bloque de audio neuronal y espera a que termine.
+   * No toca el estado global de locución: eso lo hace speakWithNeural al final,
+   * para poder encadenar varios tramos (frases) sin cortar el ducking/estado.
+   */
+  private playNeuralBlob(blob: Blob, chars: number, shouldAbort: () => boolean): Promise<'played' | 'error' | 'replaced'> {
+    return new Promise((resolve) => {
+      let settled = false;
+      let audio: HTMLAudioElement | null = null;
+      let watchdog: any = null;
+      let abortPoll: any = null;
+      const releaseAudio = () => {
+        if (!audio) return;
+        const el = audio;
+        audio = null;
+        try {
+          el.onended = null;
+          el.onerror = null;
+          el.pause();
+          if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src);
+        } catch (_) {}
+        if (this.neuralAudioEl === el) this.neuralAudioEl = null;
+      };
+      const settle = (result: 'played' | 'error' | 'replaced') => {
+        if (settled) return;
+        settled = true;
+        if (watchdog) clearTimeout(watchdog);
+        if (abortPoll) clearInterval(abortPoll);
+        releaseAudio();
+        resolve(result);
+      };
+
+      // Watchdog generoso: MP3 + onended/onerror de Audio son fiables, esto cubre cuelgues raros
+      watchdog = setTimeout(() => {
+        settle('played');
+      }, Math.max(4000, 2000 + chars * 250));
+      abortPoll = setInterval(() => {
+        if (shouldAbort()) settle('replaced');
+      }, 150);
+
+      try {
+        const el = new Audio(URL.createObjectURL(blob));
+        audio = el;
+        const volumenVoz = Math.max(0.1, Math.min(1.0, this.config.speechVolume ?? 1.0));
+        // La voz neuronal se enruta por el ecualizador (es lo unico ecualizable: la
+        // musica de YouTube vive en un iframe protegido y no se puede procesar).
+        // Si queda enrutada, el volumen se aplica en el grafo y no en el elemento.
+        const enrutada = AudioEngine.getInstance().connectMediaElement(el, volumenVoz);
+        el.volume = enrutada ? 1.0 : volumenVoz;
+        this.neuralAudioEl = el;
+
+        el.onended = () => {
+          settle('played');
+        };
+        el.onerror = () => {
+          settle('error');
+        };
+
+        const played = el.play();
+        if (played && typeof played.catch === 'function') {
+          played.catch(() => {
+            settle('error');
+          });
+        }
+      } catch (err) {
+        console.warn('[SpeechService] Excepción al reproducir audio neuronal:', err);
+        settle('error');
+      }
+    });
+  }
+
+  /**
+   * Sintetiza y reproduce el texto con una voz neuronal ultra-realista.
+   * Para Gemini con textos largos divide en frases: la primera suena en cuanto
+   * está lista (1-2 s) y las siguientes se prefetchean mientras se reproduce,
+   * evitando esperar la síntesis completa de un párrafo entero.
+   * Devuelve false si no se pudo iniciar nada, para hacer fallback al navegador.
    */
   private async speakWithNeural(sanitized: string, engine: 'elevenlabs' | 'gemini' | 'edge', finalRate: number, finalPitch: number, callId: number, effectivePersonality?: VoicePersonality): Promise<boolean> {
     if (!isNeuralTtsSupported()) return false;
@@ -1375,97 +1449,89 @@ export class SpeechService {
       : baseStyle;
 
     const shouldAbort = () => callId !== this.ttsSeq;
+    const options = engine === 'elevenlabs'
+      ? { engine: 'elevenlabs' as const, elvoice: this.config.elevenVoice, speed: finalRate, shouldAbort }
+      : engine === 'edge'
+        // Voces neuronales EN LINEA de Microsoft Edge: gratis, sin clave ni cuenta.
+        // La personalidad del asistente se traduce a una actitud (prosodia).
+        ? { engine: 'edge' as const, voice: this.config.edgeVoice || 'es-MX-JorgeNeural', speed: finalRate, expr: EXPRESION_POR_PERSONALIDAD[voicePersonality] || '', shouldAbort }
+        : { engine: 'gemini' as const, voice, style, shouldAbort };
 
-    let blob: Blob;
-    try {
-      blob = await synthesizeNeuralSpeech(sanitized, engine === 'elevenlabs'
-        ? { engine: 'elevenlabs', elvoice: this.config.elevenVoice, speed: finalRate, shouldAbort }
-        : engine === 'edge'
-          // Voces neuronales EN LINEA de Microsoft Edge: gratis, sin clave ni cuenta.
-          // La personalidad del asistente se traduce a una actitud (prosodia).
-          ? { engine: 'edge', voice: this.config.edgeVoice || 'es-MX-JorgeNeural', speed: finalRate, expr: EXPRESION_POR_PERSONALIDAD[voicePersonality] || '', shouldAbort }
-          : { engine: 'gemini', voice, style, shouldAbort }
-      );
-    } catch (err) {
-      if (!shouldAbort()) {
-        console.warn('[SpeechService] Voz neuronal no disponible, usando voz del navegador:', err);
+    // Solo Gemini se trocea: es el motor no-streaming y el que más tarda con
+    // textos largos. ElevenLabs/Edge mantienen una sola petición.
+    const chunks = engine === 'gemini' ? splitTextForNeuralTts(sanitized) : [sanitized];
+    const requests: Array<Promise<Blob>> = [];
+    const requestChunk = (index: number) => {
+      if (index >= chunks.length) return;
+      if (requests[index]) return;
+      const p = synthesizeNeuralSpeech(chunks[index], options);
+      // Evita rechazos no manejados si la locución se cancela antes de consumirlo.
+      p.catch(() => {});
+      requests[index] = p;
+    };
+    // Ventana de 2: el primer tramo manda; el segundo ya se va generando mientras
+    // suena el primero, y así sucesivamente sin huecos entre frases.
+    requestChunk(0);
+    requestChunk(1);
+
+    const finalize = () => {
+      // Una locución reemplazada no debe tocar el estado, el ducking ni el audio de la nueva.
+      if (callId !== this.ttsSeq) return;
+      this.isSynthesizing = false;
+      this.lastSpokenTimestamp = Date.now();
+      this.ttsGuardUntil = Date.now() + 600; // 600ms de margen anti-eco tras locución
+      if (this.config.duckingEnabled) {
+        AudioEngine.getInstance().stopDucking();
       }
-      return false;
+      this.onStatusChangeCallback?.(this.isListening ? 'listening' : 'idle');
+    };
+
+    let playedAny = false;
+    for (let i = 0; i < chunks.length; i++) {
+      if (shouldAbort()) {
+        finalize();
+        return true;
+      }
+      let blob: Blob;
+      try {
+        blob = await requests[i];
+      } catch (err) {
+        if (shouldAbort()) {
+          finalize();
+          return true;
+        }
+        if (!playedAny) {
+          console.warn('[SpeechService] Voz neuronal no disponible, usando voz del navegador:', err);
+          return false;
+        }
+        // Ya se escuchó la primera parte: no repetir toda la locución por un tramo fallido.
+        console.warn('[SpeechService] Tramo de voz neuronal falló; se omite el resto:', err);
+        break;
+      }
+      if (shouldAbort()) {
+        finalize();
+        return true;
+      }
+      // Al consumir el tramo actual, lanzar el que está dos posiciones delante.
+      requestChunk(i + 2);
+
+      const status = await this.playNeuralBlob(blob, chunks[i].length, shouldAbort);
+      if (status === 'replaced') {
+        finalize();
+        return true;
+      }
+      if (status === 'error') {
+        if (!playedAny) {
+          console.warn('[SpeechService] Error reproduciendo audio neuronal, cayendo a voz del navegador');
+          return false;
+        }
+        break;
+      }
+      playedAny = true;
     }
 
-    if (shouldAbort()) return true; // Una orden más nueva tomó el control
-
-    return new Promise<boolean>((resolve) => {
-      let settled = false;
-      let audio: HTMLAudioElement | null = null;
-      let watchdog: any = null;
-      const releaseAudio = () => {
-        if (!audio) return;
-        const el = audio;
-        audio = null;
-        try {
-          el.onended = null;
-          el.onerror = null;
-          el.pause();
-          if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src);
-        } catch (_) {}
-        if (this.neuralAudioEl === el) this.neuralAudioEl = null;
-      };
-      const settle = (result: boolean) => {
-        if (settled) return;
-        settled = true;
-        if (watchdog) clearTimeout(watchdog);
-        releaseAudio();
-        // Una locución reemplazada no debe tocar el estado, el ducking ni el audio de la nueva.
-        if (callId !== this.ttsSeq) {
-          resolve(result);
-          return;
-        }
-        this.isSynthesizing = false;
-        this.lastSpokenTimestamp = Date.now();
-        this.ttsGuardUntil = Date.now() + 600; // 600ms de margen anti-eco tras locución
-        if (this.config.duckingEnabled) {
-          AudioEngine.getInstance().stopDucking();
-        }
-        this.onStatusChangeCallback?.(this.isListening ? 'listening' : 'idle');
-        resolve(result);
-      };
-
-      // Watchdog generoso: MP3 + onended/onerror de Audio son fiables, esto cubre cuelgues raros
-      watchdog = setTimeout(() => {
-        settle(true);
-      }, 2000 + sanitized.length * 250);
-
-      try {
-        const el = new Audio(URL.createObjectURL(blob));
-        audio = el;
-        const volumenVoz = Math.max(0.1, Math.min(1.0, this.config.speechVolume ?? 1.0));
-        // La voz neuronal se enruta por el ecualizador (es lo unico ecualizable: la
-        // musica de YouTube vive en un iframe protegido y no se puede procesar).
-        // Si queda enrutada, el volumen se aplica en el grafo y no en el elemento.
-        const enrutada = AudioEngine.getInstance().connectMediaElement(el, volumenVoz);
-        el.volume = enrutada ? 1.0 : volumenVoz;
-        this.neuralAudioEl = el;
-
-        el.onended = () => {
-          settle(true);
-        };
-        el.onerror = () => {
-          console.warn('[SpeechService] Error reproduciendo audio neuronal, cayendo a voz del navegador');
-          settle(false);
-        };
-
-        const played = el.play();
-        if (played && typeof played.catch === 'function') {
-          played.catch(() => {
-            settle(false);
-          });
-        }
-      } catch (err) {
-        console.warn('[SpeechService] Excepción al reproducir audio neuronal:', err);
-        settle(false);
-      }
-    });
+    finalize();
+    return true;
   }
 
   /**
