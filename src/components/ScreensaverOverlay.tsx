@@ -752,21 +752,43 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
   const currentSlotMeta =
     TIME_OF_DAY_SLOTS.find((s) => s.slot === effectiveSlot) || TIME_OF_DAY_SLOTS[0];
 
-  // Resolve background video for current slot
+  // Resolve background video for current slot.
+  // Importante: los IDs genéricos de fábrica NO deben guardarse como si fueran
+  // personalizaciones del usuario; si el slot solo tiene el valor por defecto,
+  // debe poder aplicarse el enlace personalizado general (customVideoUrl).
+  const slotDefaultId = extractYouTubeId(currentSlotMeta.defaultVideo) || currentSlotMeta.defaultVideo;
+  const slotSavedRaw =
+    effectiveSlot !== 'custom'
+      ? config.timeOfDayVideos?.[effectiveSlot as 'morning' | 'afternoon' | 'night' | 'late_night']?.videoUrl
+      : undefined;
+  const slotSavedId = slotSavedRaw ? extractYouTubeId(slotSavedRaw) || slotSavedRaw : '';
+  const slotIsCustomized = !!slotSavedId && slotSavedId !== slotDefaultId;
+  const customVideoRaw = config.customVideoUrl?.trim();
+  const customVideoId = customVideoRaw ? extractYouTubeId(customVideoRaw) || customVideoRaw : '';
+
   const activeVideoId = (() => {
-    const slotSaved = config.timeOfDayVideos?.[effectiveSlot as 'morning' | 'afternoon' | 'night' | 'late_night']?.videoUrl;
-    if (slotSaved) return extractYouTubeId(slotSaved) || slotSaved;
-    if (config.customVideoUrl) return extractYouTubeId(config.customVideoUrl) || config.customVideoUrl;
+    // 1. Enlace personalizado explícito de la franja horaria actual.
+    if (slotIsCustomized) return slotSavedId;
+    // 2. Enlace personalizado general (cubre franjas sin personalizar).
+    if (customVideoId) return customVideoId;
+    // 3. Valor guardado del slot (aunque sea el genérico por defecto).
+    if (slotSavedId) return slotSavedId;
+    // 4. Elemento clásico de la lista de protectores.
     const item = config.items?.find((i) => i.id === config.activeItemId) || config.items?.[0];
     if (item && item.videoUrl) return extractYouTubeId(item.videoUrl) || item.videoUrl;
-    return currentSlotMeta.defaultVideo;
+    // 5. Fondo genérico de fábrica para esta franja.
+    return slotDefaultId;
   })();
 
   const [isMuted, setIsMuted] = useState<boolean>(true);
   const [customLinkInput, setCustomLinkInput] = useState<string>(activeVideoId);
+  // Fondo de respaldo temporal (no sobrescribe los enlaces personalizados guardados).
+  const [fallbackVideoId, setFallbackVideoId] = useState<string | null>(null);
+  const displayedVideoId = fallbackVideoId || activeVideoId;
 
   useEffect(() => {
     setCustomLinkInput(activeVideoId);
+    setFallbackVideoId(null);
   }, [activeVideoId]);
 
   // Update clock every second
@@ -820,6 +842,7 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
         name: `${currentSlotMeta.label} - Personalizado`
       }
     };
+    setFallbackVideoId(null);
     onUpdateConfig({
       timeOfDayVideos: updatedVideos,
       customVideoUrl: newId
@@ -834,19 +857,10 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
   };
 
   const handleFallbackToCertifiedLoop = useCallback(() => {
-    const certifiedId = 'MV_3Dpw-BRY';
-    const currentSlot = (effectiveSlot || 'afternoon') as 'morning' | 'afternoon' | 'night' | 'late_night';
-    onUpdateConfig({
-      timeOfDayVideos: {
-        ...(config.timeOfDayVideos || {}),
-        [currentSlot]: {
-          videoUrl: certifiedId,
-          name: `${currentSlotMeta.label} - Carretera Retrowave (Fluido)`
-        }
-      },
-      customVideoUrl: certifiedId
-    });
-  }, [effectiveSlot, onUpdateConfig]);
+    // Solo se usa como respaldo mientras el protector está abierto; no debe
+    // reemplazar permanentemente los enlaces personalizados del usuario.
+    setFallbackVideoId('MV_3Dpw-BRY');
+  }, []);
 
   const showClock = config.showClock !== false;
   const showMusicBar = config.showMusicBar !== false;
@@ -864,9 +878,9 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
       onClick={onDismiss}
     >
       {/* Background YouTube Video with Hardware Acceleration & Anti-Stuck Watchdog */}
-      {activeVideoId && (
+      {displayedVideoId && (
         <ScreensaverBackgroundVideo
-          videoId={activeVideoId}
+          videoId={displayedVideoId}
           isMuted={isMuted}
           isInteractiveMode={isInteractiveMode}
           darknessLevel={darknessLevel}
@@ -1325,6 +1339,7 @@ const ScreensaverOverlayComponent: React.FC<ScreensaverOverlayProps> = ({
                       type="button"
                       onClick={() => {
                         const currentSlot = effectiveSlot as 'morning' | 'afternoon' | 'night' | 'late_night';
+                        setFallbackVideoId(null);
                         onUpdateConfig({
                           timeOfDayVideos: {
                             ...(config.timeOfDayVideos || {}),

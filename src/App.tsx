@@ -1484,24 +1484,9 @@ export default function App() {
       showDate: true,
       timeOfDayMode: true,
       selectedTimeOfDaySlot: 'auto',
-      timeOfDayVideos: {
-        morning: {
-          videoUrl: 'wA0C0u6624Q',
-          name: 'Mañana - Amanecer Lofi'
-        },
-        afternoon: {
-          videoUrl: 'MV_3Dpw-BRY',
-          name: 'Tarde - Carretera Retrowave'
-        },
-        night: {
-          videoUrl: 'f02mOEt11OQ',
-          name: 'Noche - Luces de Neón Tokio'
-        },
-        late_night: {
-          videoUrl: 'WPni755-Krg',
-          name: 'Madrugada - Cosmos 432Hz'
-        }
-      },
+      // Sin IDs genéricos precargados: así el enlace personalizado general
+      // (customVideoUrl) no queda tapado por los fondos de fábrica. Cuando una
+      // franja no tiene enlace propio se usa su fondo predeterminado como fallback.
       activeItemId: 'sc-lofi',
       items: [
         {
